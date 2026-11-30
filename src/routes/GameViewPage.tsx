@@ -76,6 +76,7 @@ import { PlayerPill } from "../features/ui/PlayerPill";
 import { IconGlyph } from "../features/ui/IconGlyph";
 import { copy } from "../features/ui/copy";
 import { SectionHeader } from "../features/ui/SectionHeader";
+import { ExportScoresButton } from "../features/export/ExportScoresButton";
 import { warmAdminWrite } from "../lib/api/warmup";
 import { adminWrite } from "../lib/api/admin";
 import type { AdminWriteAction, BasketballTeamPreset } from "../lib/api/types";
@@ -1160,6 +1161,7 @@ export function GameViewPage() {
               >
                 {copy.gameView.settings}
               </button>
+              <ExportScoresButton game={game} />
             </>
           }
         />
