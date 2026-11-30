@@ -21,6 +21,7 @@ import {
   flagBool,
   flagInt,
   flagString,
+  hoistGlobalFlags,
   parseArgs,
   parseMatchup,
   parsePointAssignments,
@@ -88,7 +89,7 @@ if (proxyEnv && !process.env.NODE_USE_ENV_PROXY) {
 }
 
 // `help` needs no network: don't make it depend on reaching the live site.
-const firstArg = process.argv.slice(2).find((a) => a !== "--json");
+const firstArg = hoistGlobalFlags(process.argv.slice(2))[0];
 const helpOnly = firstArg === undefined || ["help", "--help", "-h"].includes(firstArg);
 if (helpOnly) process.env.VITE_SUPABASE_ANON_KEY ||= "unused-for-help";
 
@@ -158,6 +159,13 @@ const session: Session = {
   currentGameId: process.env.MULBERRY_GAME ?? null,
   verified: false,
 };
+
+// `mulberry players | head` closes stdout early: exit quietly instead of
+// crashing with an unhandled EPIPE.
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EPIPE") process.exit(process.exitCode ?? 0);
+  throw error;
+});
 
 function out(line = "") {
   process.stdout.write(`${line}\n`);
@@ -1036,7 +1044,8 @@ Global: --json (machine output)  -g/--game <game>  -n/--dry-run (rounds)
   shell                                  read commands from stdin, one per line
 Types: ${"texas-holdem fight-the-landlord(ftl) werewolves dixit basketball"}`;
 
-async function run(tokens: string[]): Promise<void> {
+async function run(rawTokens: string[]): Promise<void> {
+  const tokens = hoistGlobalFlags(rawTokens);
   const [command, maybeSub, ...restTokens] = tokens;
   const hasSub = ["player", "game", "round", "teams", "season"].includes(command ?? "");
   const sub = hasSub && maybeSub && !maybeSub.startsWith("-") ? maybeSub : undefined;
@@ -1127,7 +1136,7 @@ async function shell() {
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
+  const argv = hoistGlobalFlags(process.argv.slice(2));
   const jsonIndex = argv.indexOf("--json");
   if (argv[0] === "shell" || argv[0] === "repl") {
     if (jsonIndex >= 0) session.json = true;

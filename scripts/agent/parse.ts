@@ -80,6 +80,29 @@ const SHORT_FLAGS: Record<string, string> = {
   h: "help",
 };
 
+/**
+ * Global flags may precede the command (`--json games`, `-g last round list`).
+ * Move any such leading flags after the command words so the normal
+ * command/subcommand dispatch sees the command first.
+ */
+export function hoistGlobalFlags(tokens: string[]): string[] {
+  const leading: string[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i]!;
+    if (token === "--json" || token === "--dry-run" || token === "-n" || token.startsWith("--game=")) {
+      leading.push(token);
+      i += 1;
+    } else if ((token === "-g" || token === "--game") && i + 1 < tokens.length) {
+      leading.push(token, tokens[i + 1]!);
+      i += 2;
+    } else {
+      break;
+    }
+  }
+  return leading.length ? [...tokens.slice(i), ...leading] : tokens;
+}
+
 export function parseArgs(tokens: string[]): ParsedArgs {
   const positionals: string[] = [];
   const flags = new Map<string, string | true>();

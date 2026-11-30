@@ -1,5 +1,6 @@
 import {
   CliError,
+  hoistGlobalFlags,
   parseArgs,
   parseMatchup,
   parsePointAssignments,
@@ -121,5 +122,23 @@ describe("resolveGame", () => {
 
   it("rejects unknown games", () => {
     expect(() => resolveGame("chess", games)).toThrow(/No game/);
+  });
+});
+
+describe("hoistGlobalFlags", () => {
+  it("moves leading global flags after the command", () => {
+    expect(hoistGlobalFlags(["--json", "-g", "last", "round", "list"])).toEqual([
+      "round",
+      "list",
+      "--json",
+      "-g",
+      "last",
+    ]);
+    expect(hoistGlobalFlags(["--dry-run", "round", "add", "A=1"])).toEqual(["round", "add", "A=1", "--dry-run"]);
+  });
+
+  it("leaves commands that start with the command word alone", () => {
+    expect(hoistGlobalFlags(["games", "--json"])).toEqual(["games", "--json"]);
+    expect(hoistGlobalFlags([])).toEqual([]);
   });
 });
