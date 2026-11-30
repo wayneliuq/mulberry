@@ -12,18 +12,36 @@ npm run -s agent -- shell < commands.txt    # many commands, one process
 
 ## Auth and setup
 
+The only thing you need to set is the admin password:
+
+```bash
+echo 'MULBERRY_ADMIN_PASSWORD=<the password you type into the site>' >> .env
+npm run -s agent -- auth
+```
+
 The CLI uses the website's own auth, nothing new:
 
-| Variable | Used for | Same as |
+| Variable | Used for | Default |
 | --- | --- | --- |
-| `VITE_SUPABASE_URL` | reads + calling edge functions | the site build env |
-| `VITE_SUPABASE_ANON_KEY` | public anon key | the site build env |
-| `MULBERRY_ADMIN_PASSWORD` | every write (sent to `admin-write`) | the password typed into the site's admin login |
+| `MULBERRY_ADMIN_PASSWORD` | every write (sent to `admin-write`) | none — required for writes |
+| `VITE_SUPABASE_URL` | reads + calling edge functions | built in: the project's Supabase URL |
+| `VITE_SUPABASE_ANON_KEY` | public anon key | read from the live site's JS bundle at startup |
 | `MULBERRY_GAME` (optional) | default game for game-scoped commands | — |
 
-They are read from the environment, then `.env.local`, then `.env` (the real
+The two Supabase values are public (every visitor's browser gets them), so the
+CLI ships with them: the URL is a constant and the anon key is read from
+`https://wayneliuq.github.io/mulberry/` each run, so a key rotation never
+leaves the CLI stale. Setting either variable overrides the default; set
+`VITE_SUPABASE_ANON_KEY` when the machine can't reach the site. Defaults live
+in `scripts/agent/publicConfig.ts`.
+
+Values are read from the environment, then `.env.local`, then `.env` (the real
 environment wins). `MULBERRY_SUPABASE_URL` / `MULBERRY_SUPABASE_ANON_KEY` are
 accepted as aliases. Run `auth` to check the password.
+
+Network: the machine needs to reach `naemlxqtvwcfjannpoua.supabase.co` and, for
+the anon-key default, `wayneliuq.github.io`. In a Claude cloud environment, add
+both to the environment's allowed domains.
 
 Reads go straight to Supabase with the anon key; writes go through the
 `admin-write` edge function exactly like the UI. The CLI imports the app's API

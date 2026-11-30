@@ -34,6 +34,7 @@ import {
   tokenize,
   type ParsedArgs,
 } from "./parse.ts";
+import { DEFAULT_SUPABASE_URL, discoverAnonKey } from "./publicConfig.ts";
 
 // ---------------------------------------------------------------------------
 // Environment. Must run before the API layer is imported: the Supabase client
@@ -72,11 +73,18 @@ for (const [from, to] of [
 ] as const) {
   if (!process.env[to] && process.env[from]) process.env[to] = process.env[from];
 }
-if (!process.env.VITE_SUPABASE_URL || !process.env.VITE_SUPABASE_ANON_KEY) {
-  console.error(
-    "error: set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (env or .env) — the same values the website is built with.",
-  );
-  process.exit(2);
+// Built-in defaults for the public values (see publicConfig.ts); env wins.
+process.env.VITE_SUPABASE_URL ||= DEFAULT_SUPABASE_URL;
+if (!process.env.VITE_SUPABASE_ANON_KEY) {
+  try {
+    process.env.VITE_SUPABASE_ANON_KEY = await discoverAnonKey();
+  } catch (error) {
+    console.error(
+      `error: could not read the Supabase anon key from the live site (${error instanceof Error ? error.message : String(error)}). ` +
+        "Set VITE_SUPABASE_ANON_KEY (Supabase dashboard > Project Settings > API) in env or .env.",
+    );
+    process.exit(2);
+  }
 }
 
 const api = await import("../../src/lib/api/read.ts");

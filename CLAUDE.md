@@ -32,9 +32,10 @@ basketball. Deployed to GitHub Pages at `/mulberry/`.
 `npm run -s agent -- <command>` (or `npm run -s agent -- shell < file`) drives
 everything the UI can do from text: players, games, locking, rounds for every
 game type, basketball team picking, settlements, leaderboards, seasons. It uses
-the same auth as the site (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`,
-`MULBERRY_ADMIN_PASSWORD`) and the same API layer and round builders, so its
-writes are identical to the UI's. Reference: `docs/agent-cli.md`; code:
+the same auth as the site; only `MULBERRY_ADMIN_PASSWORD` must be set (the
+public Supabase URL and anon key have built-in defaults in
+`scripts/agent/publicConfig.ts`, overridable via `VITE_SUPABASE_*`). It uses
+the same API layer and round builders, so its writes are identical to the UI's. Reference: `docs/agent-cli.md`; code:
 `scripts/agent/`.
 
 Keep the CLI at parity: a new `admin-write` action, game type, or round mode
