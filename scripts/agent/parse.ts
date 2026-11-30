@@ -103,6 +103,29 @@ export function hoistGlobalFlags(tokens: string[]): string[] {
   return leading.length ? [...tokens.slice(i), ...leading] : tokens;
 }
 
+/** Subcommands that write, per command (see `run` in mulberry.ts). */
+const WRITE_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
+  player: new Set(["add", "rename", "family", "ghost", "delete"]),
+  game: new Set(["new", "set", "add", "lock", "unlock", "only", "remove", "settle", "unsettle", "delete"]),
+  teams: new Set(["pick"]),
+  lineups: new Set(["pick"]),
+  round: new Set(["add", "delete"]),
+  season: new Set(["rollover"]),
+};
+
+/**
+ * Whether a command line (after hoistGlobalFlags) is about to write, so the
+ * CLI can boot the write function while it does its reads. `shell` may write.
+ * A dry run never writes.
+ */
+export function commandMayWrite(tokens: string[]): boolean {
+  if (tokens.includes("--dry-run") || tokens.includes("-n")) return false;
+  const [command, subcommand] = tokens;
+  if (command === "shell" || command === "repl") return true;
+  if (!command || !subcommand) return false;
+  return WRITE_SUBCOMMANDS[command]?.has(subcommand) ?? false;
+}
+
 export function parseArgs(tokens: string[]): ParsedArgs {
   const positionals: string[] = [];
   const flags = new Map<string, string | true>();

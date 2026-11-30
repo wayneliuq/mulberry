@@ -1,7 +1,11 @@
 import { z } from "npm:zod@4";
 import {
+  afterVerification,
   createVerifiedAdminClient,
   insertAuditLog,
+  settle,
+  startVerifiedAdminClient,
+  unwrap,
   invalidRequestResponse,
   jsonResponse,
   methodNotAllowedResponse,
@@ -911,8 +915,34 @@ type BasketballTeamPresetRow = {
 async function handleSaveBasketballTeamPreset(
   supabase: Awaited<ReturnType<typeof createVerifiedAdminClient>>["supabase"],
   action: Extract<AdminAction, { action: "save_basketball_team_preset" }>,
+  verification: Promise<void>,
 ) {
-  const game = await requireGame(supabase, action.gameId);
+  // Read-only lookups run together and alongside the password check; see
+  // handleCreateRound.
+  const [gameResult, gamePlayersResult, maxLabelResult] = await afterVerification(
+    verification,
+    Promise.all([
+      settle(requireGame(supabase, action.gameId)),
+      settle(
+        supabase
+          .from("game_players")
+          .select("id, game_id, player_id, join_order, is_locked")
+          .eq("game_id", action.gameId)
+          .order("join_order", { ascending: true }),
+      ),
+      settle(
+        supabase
+          .from("basketball_team_presets")
+          .select("label_number")
+          .eq("game_id", action.gameId)
+          .order("label_number", { ascending: false })
+          .limit(1)
+          .maybeSingle<{ label_number: number }>(),
+      ),
+    ]),
+  );
+
+  const game = unwrap(gameResult);
 
   if (game.game_type_id !== "basketball") {
     throw new Error("Team presets are only supported for basketball games.");
@@ -922,11 +952,8 @@ async function handleSaveBasketballTeamPreset(
     throw new Error("Cannot save team presets on a settled game.");
   }
 
-  const { data: gamePlayers, error: gamePlayersError } = await supabase
-    .from("game_players")
-    .select("id, game_id, player_id, join_order, is_locked")
-    .eq("game_id", action.gameId)
-    .order("join_order", { ascending: true });
+  const { data: gamePlayers, error: gamePlayersError } =
+    unwrap(gamePlayersResult);
 
   if (gamePlayersError) {
     throw new Error(gamePlayersError.message);
@@ -944,13 +971,7 @@ async function handleSaveBasketballTeamPreset(
     unlockedPlayerIds,
   );
 
-  const { data: maxLabelRow, error: maxLabelError } = await supabase
-    .from("basketball_team_presets")
-    .select("label_number")
-    .eq("game_id", action.gameId)
-    .order("label_number", { ascending: false })
-    .limit(1)
-    .maybeSingle<{ label_number: number }>();
+  const { data: maxLabelRow, error: maxLabelError } = unwrap(maxLabelResult);
 
   if (maxLabelError) {
     throw new Error(maxLabelError.message);
@@ -1005,22 +1026,27 @@ async function handleSaveBasketballTeamPreset(
     }
   }
 
-  await touchGame(supabase, action.gameId);
-
-  await insertAuditLog(
-    supabase,
-    "save_basketball_team_preset",
-    "game",
-    action.gameId,
-    {
-      preset_id: inserted.id,
-      label_number: inserted.label_number,
-      deleted_preset_ids: deletedPresetIds,
-      team_a_player_ids: inserted.team_a_player_ids,
-      team_b_player_ids: inserted.team_b_player_ids,
-      team_a_win_prob: inserted.team_a_win_prob,
-    },
-  );
+  const [touchResult, auditResult] = await Promise.all([
+    settle(touchGame(supabase, action.gameId)),
+    settle(
+      insertAuditLog(
+        supabase,
+        "save_basketball_team_preset",
+        "game",
+        action.gameId,
+        {
+          preset_id: inserted.id,
+          label_number: inserted.label_number,
+          deleted_preset_ids: deletedPresetIds,
+          team_a_player_ids: inserted.team_a_player_ids,
+          team_b_player_ids: inserted.team_b_player_ids,
+          team_a_win_prob: inserted.team_a_win_prob,
+        },
+      ),
+    ),
+  ]);
+  unwrap(touchResult);
+  unwrap(auditResult);
 
   return jsonResponse({
     preset: {
@@ -1041,8 +1067,37 @@ async function handleSaveBasketballTeamPreset(
 async function handleCreateRound(
   supabase: Awaited<ReturnType<typeof createVerifiedAdminClient>>["supabase"],
   action: Extract<AdminAction, { action: "create_round" }>,
+  verification: Promise<void>,
 ) {
-  const game = await requireGame(supabase, action.gameId);
+  // Independent read-only lookups run together (and alongside the password
+  // check); each result is unwrapped where the sequential version read it, so
+  // validation errors come out in the same order.
+  const entryPlayerIds = action.entries.map((entry) => entry.playerId);
+  const [gameResult, gamePlayersResult, hiddenPlayerIdsResult, existingRoundsResult] =
+    await afterVerification(
+      verification,
+      Promise.all([
+        settle(requireGame(supabase, action.gameId)),
+        settle(
+          supabase
+            .from("game_players")
+            .select("id, game_id, player_id, join_order, is_locked")
+            .eq("game_id", action.gameId)
+            .order("join_order", { ascending: true }),
+        ),
+        settle(fetchScoreNeutralHiddenPlayerIds(supabase, entryPlayerIds)),
+        settle(
+          supabase
+            .from("rounds")
+            .select("round_number")
+            .eq("game_id", action.gameId)
+            .order("round_number", { ascending: false })
+            .limit(1),
+        ),
+      ]),
+    );
+
+  const game = unwrap(gameResult);
 
   if (game.status !== "open") {
     throw new Error("Cannot add a round to a settled game.");
@@ -1098,11 +1153,8 @@ async function handleCreateRound(
     throw new Error("Round entries must sum to zero.");
   }
 
-  const { data: gamePlayers, error: gamePlayersError } = await supabase
-    .from("game_players")
-    .select("id, game_id, player_id, join_order, is_locked")
-    .eq("game_id", action.gameId)
-    .order("join_order", { ascending: true });
+  const { data: gamePlayers, error: gamePlayersError } =
+    unwrap(gamePlayersResult);
 
   if (gamePlayersError) {
     throw new Error(gamePlayersError.message);
@@ -1111,17 +1163,13 @@ async function handleCreateRound(
   const unlockedGamePlayers = (gamePlayers ?? []).filter(
     (row) => !row.is_locked,
   ) as GamePlayerRow[];
-  const entryPlayerIds = action.entries.map((entry) => entry.playerId);
   const uniqueEntryPlayerIds = new Set(entryPlayerIds);
 
   if (uniqueEntryPlayerIds.size !== action.entries.length) {
     throw new Error("Round entries must not repeat players.");
   }
 
-  const hiddenPlayerIds = await fetchScoreNeutralHiddenPlayerIds(
-    supabase,
-    entryPlayerIds,
-  );
+  const hiddenPlayerIds = unwrap(hiddenPlayerIdsResult);
   assertScoreNeutralRoundEntries(action.entries, hiddenPlayerIds);
 
   const unlockedPlayerIds = new Set(
@@ -1203,12 +1251,8 @@ async function handleCreateRound(
     }
   }
 
-  const { data: existingRounds, error: existingRoundsError } = await supabase
-    .from("rounds")
-    .select("round_number")
-    .eq("game_id", action.gameId)
-    .order("round_number", { ascending: false })
-    .limit(1);
+  const { data: existingRounds, error: existingRoundsError } =
+    unwrap(existingRoundsResult);
 
   if (existingRoundsError) {
     throw new Error(existingRoundsError.message);
@@ -1276,12 +1320,18 @@ async function handleCreateRound(
     throw new Error(roundEntriesError.message);
   }
 
-  await touchGame(supabase, action.gameId);
-  await insertAuditLog(supabase, "create_round", "round", round.id, {
-    game_id: action.gameId,
-    round_number: round.round_number,
-    summary_text: action.summaryText,
-  });
+  const [touchResult, auditResult] = await Promise.all([
+    settle(touchGame(supabase, action.gameId)),
+    settle(
+      insertAuditLog(supabase, "create_round", "round", round.id, {
+        game_id: action.gameId,
+        round_number: round.round_number,
+        summary_text: action.summaryText,
+      }),
+    ),
+  ]);
+  unwrap(touchResult);
+  unwrap(auditResult);
 
   return jsonResponse({ roundId: round.id, roundNumber: round.round_number }, 201);
 }
@@ -1697,7 +1747,18 @@ Deno.serve(async (request) => {
   try {
     const rawPayload = await request.json();
     const action = actionSchema.parse(rawPayload);
-    const { supabase } = await createVerifiedAdminClient(action);
+    const { supabase, verification } = await startVerifiedAdminClient(action);
+
+    // The two hot paths run their read-only lookups while the password check
+    // is in flight and write only after it passes. Every other action waits
+    // for the check first, as before.
+    if (action.action === "create_round") {
+      return await handleCreateRound(supabase, action, verification);
+    }
+    if (action.action === "save_basketball_team_preset") {
+      return await handleSaveBasketballTeamPreset(supabase, action, verification);
+    }
+    await verification;
 
     switch (action.action) {
       case "create_player":
@@ -1722,10 +1783,6 @@ Deno.serve(async (request) => {
         return await handleRemoveGamePlayer(supabase, action);
       case "delete_game":
         return await handleDeleteGame(supabase, action);
-      case "save_basketball_team_preset":
-        return await handleSaveBasketballTeamPreset(supabase, action);
-      case "create_round":
-        return await handleCreateRound(supabase, action);
       case "delete_round":
         return await handleDeleteRound(supabase, action);
       case "calculate_settlement":

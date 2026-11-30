@@ -86,6 +86,60 @@ export async function createVerifiedAdminClient(
   };
 }
 
+/**
+ * Validates the payload and starts the password check without waiting for it,
+ * so a handler can run its read-only lookups while the check is in flight.
+ * Every caller must settle `verification` (see `afterVerification`) before it
+ * writes anything or returns a result.
+ */
+export async function startVerifiedAdminClient(
+  payload: unknown,
+): Promise<{ supabase: AdminClient; verification: Promise<void> }> {
+  const parsedPayload = adminPayloadSchema.parse(payload);
+  const supabase = await createAdminClient();
+  const verification = verifyAdminPassword(supabase, parsedPayload.password);
+  // Rejections are surfaced by afterVerification; this only stops the runtime
+  // from reporting an unhandled rejection in the meantime.
+  verification.catch(() => undefined);
+  return { supabase, verification };
+}
+
+export type Settled<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: unknown };
+
+/** Runs a lookup now; `unwrap` rethrows its error at the point it is used. */
+export function settle<T>(promise: PromiseLike<T>): Promise<Settled<T>> {
+  return Promise.resolve(promise).then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+}
+
+export function unwrap<T>(result: Settled<T>): T {
+  if (!result.ok) {
+    throw result.error;
+  }
+  return result.value;
+}
+
+/**
+ * Waits for the password check and the given lookups together. A failed
+ * password check always wins, so a bad password gets the same 401 as before
+ * whatever the lookups did.
+ */
+export async function afterVerification<T>(
+  verification: Promise<void>,
+  lookups: Promise<T>,
+): Promise<T> {
+  const [verified, result] = await Promise.all([
+    settle(verification),
+    lookups,
+  ]);
+  unwrap(verified);
+  return result;
+}
+
 export async function insertAuditLog(
   supabase: AdminClient,
   eventType: string,

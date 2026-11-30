@@ -1,5 +1,6 @@
 import {
   CliError,
+  commandMayWrite,
   hoistGlobalFlags,
   parseArgs,
   parseMatchup,
@@ -140,5 +141,24 @@ describe("hoistGlobalFlags", () => {
   it("leaves commands that start with the command word alone", () => {
     expect(hoistGlobalFlags(["games", "--json"])).toEqual(["games", "--json"]);
     expect(hoistGlobalFlags([])).toEqual([]);
+  });
+});
+
+describe("commandMayWrite", () => {
+  it("flags write commands", () => {
+    expect(commandMayWrite(["round", "add", "--won"])).toBe(true);
+    expect(commandMayWrite(["game", "lock", "Alice"])).toBe(true);
+    expect(commandMayWrite(["teams", "pick"])).toBe(true);
+    expect(commandMayWrite(["season", "rollover", "--yes"])).toBe(true);
+    expect(commandMayWrite(["shell"])).toBe(true);
+  });
+
+  it("leaves reads and dry runs alone", () => {
+    expect(commandMayWrite(["games"])).toBe(false);
+    expect(commandMayWrite(["game", "show"])).toBe(false);
+    expect(commandMayWrite(["round", "list"])).toBe(false);
+    expect(commandMayWrite(["season"])).toBe(false);
+    expect(commandMayWrite(["round", "add", "--dry-run"])).toBe(false);
+    expect(commandMayWrite(["round", "add", "-n"])).toBe(false);
   });
 });
