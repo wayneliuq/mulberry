@@ -75,6 +75,7 @@ import { PlayerPill } from "../features/ui/PlayerPill";
 import { IconGlyph } from "../features/ui/IconGlyph";
 import { copy } from "../features/ui/copy";
 import { SectionHeader } from "../features/ui/SectionHeader";
+import { warmAdminWrite } from "../lib/api/warmup";
 import { adminWrite } from "../lib/api/admin";
 import type { BasketballTeamPreset } from "../lib/api/types";
 import {
@@ -309,6 +310,14 @@ export function GameViewPage() {
     }
   }, [showRoundForm]);
 
+  // A save is likely soon (game opened, round form opened): boot the write
+  // function now rather than on submit. Throttled inside warmAdminWrite.
+  useEffect(() => {
+    if (isAdmin) {
+      warmAdminWrite();
+    }
+  }, [isAdmin, gameId, showRoundForm]);
+
   const basketballDraft = useMemo(() => {
     if (
       !game ||
@@ -348,17 +357,36 @@ export function GameViewPage() {
 
   const basketballDisplayEntries = basketballDraft?.entries ?? null;
 
-  const invalidateGameData = async () => {
-    await Promise.all([
+  /**
+   * Marks everything a write can touch as stale. A save is shown as finished
+   * once this game and the basketball season history (which scores the next
+   * round) are fresh; the rest (player list, round counts, other pages) keeps
+   * refreshing in the background so the save does not wait on it.
+   * `awaitPlayers` also waits for the player list (for a newly created
+   * player, which the add-players list must show when the save finishes).
+   */
+  const invalidateGameData = async (
+    { awaitPlayers = false }: { awaitPlayers?: boolean } = {},
+  ) => {
+    const playersRefresh = queryClient.invalidateQueries({
+      queryKey: ["players"],
+    });
+    const background = [
       queryClient.invalidateQueries({ queryKey: ["games"] }),
-      queryClient.invalidateQueries({ queryKey: ["game", gameId] }),
-      queryClient.invalidateQueries({ queryKey: ["basketball-round-history"] }),
       queryClient.invalidateQueries({ queryKey: ["basketball-seasons"] }),
-      queryClient.invalidateQueries({ queryKey: ["players"] }),
+      playersRefresh,
       queryClient.invalidateQueries({ queryKey: ["leaderboards"] }),
       queryClient.invalidateQueries({ queryKey: ["dashboards"] }),
       queryClient.invalidateQueries({ queryKey: ["player-round-counts"] }),
-      syncBasketballSeasonActive().catch(() => undefined),
+      syncBasketballSeasonActive(),
+    ];
+    for (const task of background) {
+      void task.catch(() => undefined);
+    }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["game", gameId] }),
+      queryClient.invalidateQueries({ queryKey: ["basketball-round-history"] }),
+      ...(awaitPlayers ? [playersRefresh] : []),
     ]);
   };
 
@@ -380,7 +408,7 @@ export function GameViewPage() {
       }),
     onSuccess: async () => {
       setCreatePlayerValues({ displayName: "", familyName: "" });
-      await invalidateGameData();
+      await invalidateGameData({ awaitPlayers: true });
     },
   });
 

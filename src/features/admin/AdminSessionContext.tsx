@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { verifyAdminPassword } from "../../lib/api/admin";
+import { warmAdminWrite } from "../../lib/api/warmup";
 
 type AdminSessionContextValue = {
   status: "checking" | "authenticated" | "unauthenticated";
@@ -73,6 +74,23 @@ export function AdminSessionProvider({
       isMounted = false;
     };
   }, []);
+
+  // While signed in as admin, keep the write function warm so a save does not
+  // pay its cold start: once on sign-in, and again when the tab comes back.
+  const isAuthenticated = status === "authenticated";
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+    warmAdminWrite();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        warmAdminWrite();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [isAuthenticated]);
 
   const login = useCallback(async (nextPassword: string) => {
     setIsSubmitting(true);

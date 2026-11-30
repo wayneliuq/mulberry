@@ -798,37 +798,41 @@ export async function fetchPlayerRoundCountsByGameType(
   gameTypeId: GameTypeId,
   options?: { seasonId?: number },
 ): Promise<Map<number, number>> {
-  let gameIds: string[];
-
-  if (options?.seasonId != null) {
-    // Basketball: filter rounds to those in the season, then derive game ids.
-    const { data: roundRows, error } = await selectAll<{ game_id: string }>(
-      (from, to) =>
-        supabase
-          .from("rounds")
-          .select("game_id")
-          .eq("game_type_id", gameTypeId)
-          .eq("basketball_season_id", options.seasonId!)
-          .range(from, to),
+  if (options?.seasonId == null) {
+    // Every game of the type: filter round_entries by its game's type in one
+    // query (an inner join used only as a filter) instead of listing the game
+    // ids first. Same rows as `.in("game_id", <ids of games of this type>)`.
+    const { data: entries, error } = await selectAll<{
+      round_id: string;
+      player_id: number;
+      point_delta: number;
+    }>((from, to) =>
+      supabase
+        .from("round_entries")
+        .select("round_id, player_id, point_delta, games!inner()")
+        .eq("games.game_type_id", gameTypeId)
+        .range(from, to),
     );
     if (error) {
       throw new Error(error.message);
     }
-    gameIds = Array.from(new Set(roundRows.map((row) => row.game_id)));
-  } else {
-    const { data: games, error } = await selectAll<{ id: string }>(
-      (from, to) =>
-        supabase
-          .from("games")
-          .select("id")
-          .eq("game_type_id", gameTypeId)
-          .range(from, to),
-    );
-    if (error) {
-      throw new Error(error.message);
-    }
-    gameIds = games.map((game) => game.id);
+    return aggregatePlayerRoundCounts(entries);
   }
+
+  // Basketball: filter rounds to those in the season, then derive game ids.
+  const { data: roundRows, error } = await selectAll<{ game_id: string }>(
+    (from, to) =>
+      supabase
+        .from("rounds")
+        .select("game_id")
+        .eq("game_type_id", gameTypeId)
+        .eq("basketball_season_id", options.seasonId!)
+        .range(from, to),
+  );
+  if (error) {
+    throw new Error(error.message);
+  }
+  const gameIds = Array.from(new Set(roundRows.map((row) => row.game_id)));
 
   if (gameIds.length === 0) {
     return new Map();

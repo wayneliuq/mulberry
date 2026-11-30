@@ -18,6 +18,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import {
   CliError,
+  commandMayWrite,
   flagBool,
   flagInt,
   flagString,
@@ -111,6 +112,12 @@ if (!process.env.VITE_SUPABASE_ANON_KEY) {
     );
     process.exit(2);
   }
+}
+
+// Boot the write function (cold start ~1 s) while this command does its reads.
+if (commandMayWrite(hoistGlobalFlags(process.argv.slice(2)))) {
+  const { warmAdminWrite } = await import("../../src/lib/api/warmup.ts");
+  warmAdminWrite();
 }
 
 const api = await import("../../src/lib/api/read.ts");
