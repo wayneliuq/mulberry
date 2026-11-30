@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAdminSession } from "../admin/AdminSessionContext";
 import { adminWrite } from "../../lib/api/admin";
 import type { BasketballSeasonSummary } from "../../lib/api/types";
+import { SeasonToolbar } from "../seasons/SeasonToolbar";
 
 type BasketballSeasonToolbarProps = {
   seasons: BasketballSeasonSummary[];
@@ -43,35 +44,14 @@ export function BasketballSeasonToolbar({
   });
 
   return (
-    <div className="basketball-season-toolbar stack-sm">
-      {noticeText ? (
-        <p className="basketball-season-notice" aria-live="polite">
-          {noticeText}
-        </p>
-      ) : null}
-      <div className="inline-actions wrap">
-        <label className="basketball-season-select-label">
-          <span className="muted">Season</span>
-          <select
-            className="basketball-season-select"
-            value={selectedSeasonId ?? ""}
-            disabled={isLoading || seasons.length === 0}
-            onChange={(event) => {
-              const nextId = Number(event.target.value);
-              if (Number.isFinite(nextId)) {
-                onSeasonChange(nextId);
-              }
-            }}
-          >
-            {seasons.map((season) => (
-              <option key={season.id} value={season.id}>
-                {season.displayName}
-                {season.isActive ? " (current)" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        {isAdmin ? (
+    <SeasonToolbar
+      seasons={seasons}
+      selectedSeasonId={selectedSeasonId}
+      onSeasonChange={onSeasonChange}
+      noticeText={noticeText}
+      isLoading={isLoading}
+      actions={
+        isAdmin ? (
           <button
             type="button"
             className="secondary-button"
@@ -80,15 +60,17 @@ export function BasketballSeasonToolbar({
           >
             {rolloverMutation.isPending ? "Starting season…" : "Start next season"}
           </button>
-        ) : null}
-      </div>
-      {rolloverMutation.isError ? (
-        <p className="error-text">
-          {rolloverMutation.error instanceof Error
-            ? rolloverMutation.error.message
-            : "Could not start next season."}
-        </p>
-      ) : null}
-    </div>
+        ) : null
+      }
+      footer={
+        rolloverMutation.isError ? (
+          <p className="error-text">
+            {rolloverMutation.error instanceof Error
+              ? rolloverMutation.error.message
+              : "Could not start next season."}
+          </p>
+        ) : null
+      }
+    />
   );
 }

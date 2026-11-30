@@ -10,6 +10,8 @@ import { RoundWinRateCell } from "../features/ui/RoundWinRateCell";
 import { SectionHeader } from "../features/ui/SectionHeader";
 import { BasketballSeasonToolbar } from "../features/basketball/BasketballSeasonToolbar";
 import { useBasketballSeasons } from "../features/basketball/useBasketballSeasons";
+import { useFtlSeasons } from "../features/ftl/useFtlSeasons";
+import { SeasonToolbar } from "../features/seasons/SeasonToolbar";
 import { fetchLeaderboards } from "../lib/api/read";
 import { FTL_LEADERBOARD_MIN_ROUNDS } from "../lib/api/leaderboardFilter";
 import { formatMoneyCents, formatPoints } from "../lib/format";
@@ -127,15 +129,16 @@ function RankCell({ rank }: { rank: number | undefined }) {
   );
 }
 
+const DEFAULT_LEADERBOARD_GAME_TYPE: GameTypeId = "basketball";
+
 export function LeaderboardsPage() {
   const { gameTypeId: gameTypeParam } = useParams<{ gameTypeId?: string }>();
   const navigate = useNavigate();
-  const selectedGameType = useMemo<GameTypeId | "all">(() => {
-    if (!gameTypeParam || gameTypeParam === "all") {
-      return "all";
-    }
+  // There is no cross-game "All" leaderboard: /leaderboards (and any unknown
+  // game type) shows basketball.
+  const selectedGameType = useMemo<GameTypeId>(() => {
     const valid = gameTypeOptions.some((option) => option.id === gameTypeParam);
-    return valid ? (gameTypeParam as GameTypeId) : "all";
+    return valid ? (gameTypeParam as GameTypeId) : DEFAULT_LEADERBOARD_GAME_TYPE;
   }, [gameTypeParam]);
   const [showMoney, setShowMoney] = useState(readShowMoneyFromStorage);
   const [playerSort, setPlayerSort] = useState<{
@@ -156,18 +159,15 @@ export function LeaderboardsPage() {
   );
 
   useEffect(() => {
-    if (!gameTypeParam || gameTypeParam === "all") {
-      return;
-    }
     const valid = gameTypeOptions.some((option) => option.id === gameTypeParam);
     if (!valid) {
-      navigate("/leaderboards", { replace: true });
+      navigate(`/leaderboards/${DEFAULT_LEADERBOARD_GAME_TYPE}`, { replace: true });
     }
   }, [gameTypeParam, navigate]);
 
   const navigateToFilter = useCallback(
-    (gameType: GameTypeId | "all") => {
-      navigate(gameType === "all" ? "/leaderboards" : `/leaderboards/${gameType}`);
+    (gameType: GameTypeId) => {
+      navigate(`/leaderboards/${gameType}`);
     },
     [navigate],
   );
@@ -182,6 +182,8 @@ export function LeaderboardsPage() {
   } = useBasketballSeasons(isBasketballLeaderboard);
 
   const isFtlLeaderboard = selectedGameType === "fight-the-landlord";
+  const ftlSeasons = useFtlSeasons(isFtlLeaderboard);
+  const ftlSeasonId = ftlSeasons.selectedSeasonId;
   const applyMinRoundsFilter =
     (isBasketballLeaderboard && selectedSeasonId != null) || isFtlLeaderboard;
 
@@ -189,7 +191,7 @@ export function LeaderboardsPage() {
     queryKey: [
       "leaderboards",
       selectedGameType,
-      selectedSeasonId,
+      isFtlLeaderboard ? ftlSeasonId : selectedSeasonId,
       applyMinRoundsFilter,
     ],
     queryFn: () =>
@@ -202,12 +204,17 @@ export function LeaderboardsPage() {
             }
           : isFtlLeaderboard
             ? {
+                ...(ftlSeasonId != null ? { ftlSeasonId } : {}),
                 applyMinRoundsFilter,
                 minRounds: FTL_LEADERBOARD_MIN_ROUNDS,
               }
             : undefined,
       ),
-    enabled: !isBasketballLeaderboard || selectedSeasonId !== null,
+    enabled: isBasketballLeaderboard
+      ? selectedSeasonId !== null
+      : isFtlLeaderboard
+        ? ftlSeasonId !== null
+        : true,
   });
   const rawPlayerRows = leaderboardsQuery.data?.players ?? [];
   const rawFamilyRows = leaderboardsQuery.data?.families ?? [];
@@ -329,6 +336,22 @@ export function LeaderboardsPage() {
           isLoading={seasonsQuery.isLoading}
         />
       ) : null}
+      {isFtlLeaderboard ? (
+        <SeasonToolbar
+          seasons={ftlSeasons.seasons}
+          selectedSeasonId={ftlSeasonId}
+          onSeasonChange={ftlSeasons.setSelectedSeasonId}
+          noticeText={ftlSeasons.noticeText}
+          isLoading={ftlSeasons.seasonsQuery.isLoading}
+        />
+      ) : null}
+      {isFtlLeaderboard && ftlSeasons.seasonsQuery.isError ? (
+        <p className="form-error">
+          {ftlSeasons.seasonsQuery.error instanceof Error
+            ? ftlSeasons.seasonsQuery.error.message
+            : "Could not load seasons."}
+        </p>
+      ) : null}
       <article className="card stack-sm">
         <SectionHeader
           eyebrow={copy.leaderboards.eyebrow}
@@ -336,18 +359,6 @@ export function LeaderboardsPage() {
         />
         <div className="stack-xs leaderboard-header-controls">
           <div className="filter-row" role="tablist" aria-label="Game filters">
-              <button
-                type="button"
-                className={
-                  selectedGameType === "all"
-                    ? "filter-toggle filter-toggle-active"
-                    : "filter-toggle"
-                }
-                onClick={() => navigateToFilter("all")}
-              >
-                <IconGlyph name="all" className="filter-toggle-icon" />
-                <span className="filter-toggle-label">All</span>
-              </button>
               {gameTypeOptions.map((option) => (
                 <button
                   key={option.id}

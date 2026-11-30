@@ -36,7 +36,11 @@ const commandGroups: Array<{ title: string; lines: string[] }> = [
   },
   {
     title: "Basketball, leaderboards and seasons",
-    lines: ["teams pick [--teams 2-6]", "leaderboard [--type T]", "season"],
+    lines: [
+      "teams pick [--teams 2-6]",
+      "leaderboard [--type T] [--season N]",
+      "season [--type basketball|ftl]",
+    ],
   },
 ];
 

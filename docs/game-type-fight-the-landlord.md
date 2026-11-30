@@ -187,3 +187,24 @@ A player can pay **3 points** to look at the bottom cards. In the New round dial
 - Saved rounds carry `metadata.seeBottomCard: true` and `metadata.seeBottomCardPlayerId`.
 - The points count toward totals and money, but the round is **not a round win or loss** for anyone, and it is left out of the FTL dashboard.
 - Rounds saved before this existed are recognised by shape (`isFtlSeeBottomCardRound`): a Fight the Landlord round where exactly one player lost points and that player lost exactly 3. They are excluded from win/loss in the same way.
+
+## Seasons
+
+Fight the Landlord runs in calendar-year seasons in America/Los_Angeles (the
+same zone as basketball seasons): the 2026 season covers rounds recorded from
+Jan 1 2026 00:00 up to (not including) Jan 1 2027 00:00 local time.
+
+- Seasons are derived from each round's `created_at`, so there is no season
+  table, no `rounds` column and no rollover: a round belongs to the year it was
+  recorded in, and a new season starts on its own on Jan 1. Code:
+  `src/features/ftl/seasons.ts`, `fetchFtlSeasons` in `src/lib/api/read.ts`.
+- The FTL leaderboard and dashboard open on the current season and have a
+  season picker for past years (from the year of the first FTL round), with
+  the same "New season starts on …" notice as basketball.
+- A season leaderboard counts only that season's rounds; game wins/losses
+  use each game's rounds within the season. As for basketball, money
+  settlements count for every game with a round in the season, so a game that
+  runs across midnight on Dec 31 brings its settlement into both years.
+- Texas Hold'em, Werewolves and Dixit leaderboards stay all-time. There is no
+  cross-game "All" leaderboard; `/leaderboards` opens on basketball.
+- CLI: `leaderboard --type ftl [--season YEAR]`, `season --type ftl`.
