@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BasketballSeasonToolbar } from "../features/basketball/BasketballSeasonToolbar";
 import { useBasketballSeasons } from "../features/basketball/useBasketballSeasons";
+import { useFtlSeasons } from "../features/ftl/useFtlSeasons";
+import { SeasonToolbar } from "../features/seasons/SeasonToolbar";
 import { nbaCompStorageKeyForSeason } from "../features/basketball/seasons";
 import { buildBasketballDashboardMetricsFromData } from "../features/dashboards/basketball/compute";
 import {
@@ -52,10 +54,29 @@ function findSection(
 }
 
 function FtlDashboardView() {
+  const {
+    seasons,
+    selectedSeasonId,
+    setSelectedSeasonId,
+    noticeText,
+    seasonsQuery,
+  } = useFtlSeasons();
+
   const ftlQuery = useQuery({
-    queryKey: ["dashboards", "ftl"],
-    queryFn: fetchFtlDashboardData,
+    queryKey: ["dashboards", "ftl", selectedSeasonId],
+    queryFn: () => fetchFtlDashboardData(selectedSeasonId!),
+    enabled: selectedSeasonId !== null,
   });
+
+  const seasonToolbar = (
+    <SeasonToolbar
+      seasons={seasons}
+      selectedSeasonId={selectedSeasonId}
+      onSeasonChange={setSelectedSeasonId}
+      noticeText={noticeText}
+      isLoading={seasonsQuery.isLoading}
+    />
+  );
 
   const ftlMetrics = useMemo(() => {
     if (!ftlQuery.data) return null;
@@ -82,19 +103,22 @@ function FtlDashboardView() {
     [ftlMetrics],
   );
 
-  if (ftlQuery.isLoading) {
+  if (seasonsQuery.isLoading || ftlQuery.isLoading) {
     return (
-      <article className="card stack-sm">
-        <SectionHeader
-          eyebrow={copy.dashboards.eyebrow}
-          title="Fight the Landlord Stats"
-        />
-        <p className="muted">Loading…</p>
-      </article>
+      <>
+        {seasonToolbar}
+        <article className="card stack-sm">
+          <SectionHeader
+            eyebrow={copy.dashboards.eyebrow}
+            title="Fight the Landlord Stats"
+          />
+          <p className="muted">Loading…</p>
+        </article>
+      </>
     );
   }
 
-  if (ftlQuery.isError || !ftlMetrics) {
+  if (seasonsQuery.isError) {
     return (
       <article className="card stack-sm">
         <SectionHeader
@@ -102,16 +126,36 @@ function FtlDashboardView() {
           title="Fight the Landlord Stats"
         />
         <p className="form-error">
-          {ftlQuery.error instanceof Error
-            ? ftlQuery.error.message
-            : "Unable to load dashboard data."}
+          {seasonsQuery.error instanceof Error
+            ? seasonsQuery.error.message
+            : "Could not load seasons."}
         </p>
       </article>
     );
   }
 
+  if (ftlQuery.isError || !ftlMetrics) {
+    return (
+      <>
+        {seasonToolbar}
+        <article className="card stack-sm">
+          <SectionHeader
+            eyebrow={copy.dashboards.eyebrow}
+            title="Fight the Landlord Stats"
+          />
+          <p className="form-error">
+            {ftlQuery.error instanceof Error
+              ? ftlQuery.error.message
+              : "Unable to load dashboard data."}
+          </p>
+        </article>
+      </>
+    );
+  }
+
   return (
     <>
+      {seasonToolbar}
       <div className="inline-actions space-between">
         <span className="pill">
           {ftlMetrics.diagnostics.totalRounds} rounds · {ftlMetrics.diagnostics.eligiblePlayers} players

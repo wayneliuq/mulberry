@@ -162,7 +162,8 @@ export type BasketballDashboardRoundEntry = {
   pointDelta: number;
 };
 
-export type BasketballSeasonSummary = {
+/** A season of any seasoned game type (basketball, Fight the Landlord). */
+export type GameSeasonSummary = {
   id: number;
   seasonNumber: number;
   displayName: string;
@@ -172,10 +173,13 @@ export type BasketballSeasonSummary = {
   schemaVersion: number;
 };
 
-export type BasketballSeasonsPayload = {
-  seasons: BasketballSeasonSummary[];
+export type GameSeasonsPayload = {
+  seasons: GameSeasonSummary[];
   activeSeasonId: number;
 };
+
+export type BasketballSeasonSummary = GameSeasonSummary;
+export type BasketballSeasonsPayload = GameSeasonsPayload;
 
 export type BasketballDashboardData = {
   seasonId: number;

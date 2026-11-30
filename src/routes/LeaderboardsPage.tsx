@@ -10,6 +10,8 @@ import { RoundWinRateCell } from "../features/ui/RoundWinRateCell";
 import { SectionHeader } from "../features/ui/SectionHeader";
 import { BasketballSeasonToolbar } from "../features/basketball/BasketballSeasonToolbar";
 import { useBasketballSeasons } from "../features/basketball/useBasketballSeasons";
+import { useFtlSeasons } from "../features/ftl/useFtlSeasons";
+import { SeasonToolbar } from "../features/seasons/SeasonToolbar";
 import { fetchLeaderboards } from "../lib/api/read";
 import { FTL_LEADERBOARD_MIN_ROUNDS } from "../lib/api/leaderboardFilter";
 import { formatMoneyCents, formatPoints } from "../lib/format";
@@ -182,6 +184,8 @@ export function LeaderboardsPage() {
   } = useBasketballSeasons(isBasketballLeaderboard);
 
   const isFtlLeaderboard = selectedGameType === "fight-the-landlord";
+  const ftlSeasons = useFtlSeasons(isFtlLeaderboard);
+  const ftlSeasonId = ftlSeasons.selectedSeasonId;
   const applyMinRoundsFilter =
     (isBasketballLeaderboard && selectedSeasonId != null) || isFtlLeaderboard;
 
@@ -189,7 +193,7 @@ export function LeaderboardsPage() {
     queryKey: [
       "leaderboards",
       selectedGameType,
-      selectedSeasonId,
+      isFtlLeaderboard ? ftlSeasonId : selectedSeasonId,
       applyMinRoundsFilter,
     ],
     queryFn: () =>
@@ -202,12 +206,17 @@ export function LeaderboardsPage() {
             }
           : isFtlLeaderboard
             ? {
+                ...(ftlSeasonId != null ? { ftlSeasonId } : {}),
                 applyMinRoundsFilter,
                 minRounds: FTL_LEADERBOARD_MIN_ROUNDS,
               }
             : undefined,
       ),
-    enabled: !isBasketballLeaderboard || selectedSeasonId !== null,
+    enabled: isBasketballLeaderboard
+      ? selectedSeasonId !== null
+      : isFtlLeaderboard
+        ? ftlSeasonId !== null
+        : true,
   });
   const rawPlayerRows = leaderboardsQuery.data?.players ?? [];
   const rawFamilyRows = leaderboardsQuery.data?.families ?? [];
@@ -328,6 +337,22 @@ export function LeaderboardsPage() {
           noticeText={noticeText}
           isLoading={seasonsQuery.isLoading}
         />
+      ) : null}
+      {isFtlLeaderboard ? (
+        <SeasonToolbar
+          seasons={ftlSeasons.seasons}
+          selectedSeasonId={ftlSeasonId}
+          onSeasonChange={ftlSeasons.setSelectedSeasonId}
+          noticeText={ftlSeasons.noticeText}
+          isLoading={ftlSeasons.seasonsQuery.isLoading}
+        />
+      ) : null}
+      {isFtlLeaderboard && ftlSeasons.seasonsQuery.isError ? (
+        <p className="form-error">
+          {ftlSeasons.seasonsQuery.error instanceof Error
+            ? ftlSeasons.seasonsQuery.error.message
+            : "Could not load seasons."}
+        </p>
       ) : null}
       <article className="card stack-sm">
         <SectionHeader
