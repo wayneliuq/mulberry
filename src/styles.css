@@ -812,6 +812,7 @@ select:focus {
 }
 
 .table-shell {
+  max-width: 100%;
   overflow-x: auto;
   border-radius: var(--radius-inner);
   background: color-mix(in srgb, var(--md-sys-color-surface-container) 40%, transparent);
@@ -1667,4 +1668,22 @@ tbody tr:last-child td {
   .standings-table .col-hide-narrow {
     display: table-cell;
   }
+}
+
+.cli-block {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  max-width: 100%;
+  overflow-x: auto;
+  border: var(--border-width) solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-inner);
+  background: var(--md-sys-color-surface-container);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.cli-block code,
+.card code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
