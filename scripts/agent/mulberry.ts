@@ -67,6 +67,31 @@ function loadDotEnv() {
 }
 
 loadDotEnv();
+
+// Node's built-in fetch (used by supabase-js and the anon-key lookup) ignores
+// HTTPS_PROXY unless NODE_USE_ENV_PROXY=1 is set at process start (Node >=
+// 22.21 / 24.5). Behind a proxy (corporate networks, Claude cloud sandboxes)
+// every request would fail with "fetch failed", so re-run once with it set.
+const proxyEnv = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"].some((k) => process.env[k]);
+if (proxyEnv && !process.env.NODE_USE_ENV_PROXY) {
+  const { spawnSync } = await import("node:child_process");
+  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      NODE_USE_ENV_PROXY: "1",
+      // Silence the one-line "EnvHttpProxyAgent is experimental" warning.
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --disable-warning=UNDICI-EHPA`.trim(),
+    },
+  });
+  process.exit(child.status ?? 1);
+}
+
+// `help` needs no network: don't make it depend on reaching the live site.
+const firstArg = process.argv.slice(2).find((a) => a !== "--json");
+const helpOnly = firstArg === undefined || ["help", "--help", "-h"].includes(firstArg);
+if (helpOnly) process.env.VITE_SUPABASE_ANON_KEY ||= "unused-for-help";
+
 for (const [from, to] of [
   ["MULBERRY_SUPABASE_URL", "VITE_SUPABASE_URL"],
   ["MULBERRY_SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"],

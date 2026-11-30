@@ -42,6 +42,9 @@ accepted as aliases. Run `auth` to check the password.
 Network: the machine needs to reach `naemlxqtvwcfjannpoua.supabase.co` and, for
 the anon-key default, `wayneliuq.github.io`. In a Claude cloud environment, add
 both to the environment's allowed domains.
+Behind an HTTP proxy (`HTTPS_PROXY` set, as in Claude cloud sandboxes) the CLI
+re-runs itself with `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses the proxy;
+this needs Node 22.21+ or 24.5+. `help` works offline.
 
 Reads go straight to Supabase with the anon key; writes go through the
 `admin-write` edge function exactly like the UI. The CLI imports the app's API
