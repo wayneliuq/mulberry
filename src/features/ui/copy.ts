@@ -47,6 +47,9 @@ export const copy = {
     addGhostHint:
       "Add a one-time fill-in player. Ghosts always score 0 and never appear on leaderboards.",
     settings: "Settings",
+    exportScores: "Export",
+    exporting: "Exporting…",
+    exportFailed: "Could not export the scores.",
     saveSettings: "Save",
     roster: "Roster",
     history: "Round history",
