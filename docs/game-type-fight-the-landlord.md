@@ -205,5 +205,6 @@ Jan 1 2026 00:00 up to (not including) Jan 1 2027 00:00 local time.
   use each game's rounds within the season. As for basketball, money
   settlements count for every game with a round in the season, so a game that
   runs across midnight on Dec 31 brings its settlement into both years.
-- The "All" leaderboard and other game types are unchanged (all-time).
+- Texas Hold'em, Werewolves and Dixit leaderboards stay all-time. There is no
+  cross-game "All" leaderboard; `/leaderboards` opens on basketball.
 - CLI: `leaderboard --type ftl [--season YEAR]`, `season --type ftl`.

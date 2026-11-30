@@ -978,8 +978,9 @@ async function cmdRound(sub: string | undefined, args: ParsedArgs) {
 // ---------------------------------------------------------------------------
 
 async function cmdLeaderboard(args: ParsedArgs) {
+  // No cross-game "all" leaderboard (the site dropped it); default basketball.
   const typeRaw = flagString(args, "type");
-  const type = typeRaw ? normalizeGameType(typeRaw) : "all";
+  const type = typeRaw ? normalizeGameType(typeRaw) : "basketball";
   let seasonId = flagInt(args, "season", { min: 1 });
   if (type === "basketball" && seasonId === undefined) {
     seasonId = (await api.fetchBasketballSeasons()).activeSeasonId;

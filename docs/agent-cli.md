@@ -139,7 +139,8 @@ season [--type basketball|ftl]                            list seasons (default 
 season rollover --yes                                     start a new basketball season
 ```
 
-Seasoned leaderboards default to the current season. Basketball seasons are
+`leaderboard` defaults to `--type basketball`; there is no cross-game "all"
+leaderboard. Seasoned leaderboards default to the current season. Basketball seasons are
 numbered rows (`--season 2`); Fight the Landlord seasons are calendar years in
 America/Los_Angeles, and the season id is the year (`--type ftl --season 2025`).
 FTL seasons roll over on their own on Jan 1, so `season rollover` is

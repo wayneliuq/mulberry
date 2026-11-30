@@ -129,15 +129,16 @@ function RankCell({ rank }: { rank: number | undefined }) {
   );
 }
 
+const DEFAULT_LEADERBOARD_GAME_TYPE: GameTypeId = "basketball";
+
 export function LeaderboardsPage() {
   const { gameTypeId: gameTypeParam } = useParams<{ gameTypeId?: string }>();
   const navigate = useNavigate();
-  const selectedGameType = useMemo<GameTypeId | "all">(() => {
-    if (!gameTypeParam || gameTypeParam === "all") {
-      return "all";
-    }
+  // There is no cross-game "All" leaderboard: /leaderboards (and any unknown
+  // game type) shows basketball.
+  const selectedGameType = useMemo<GameTypeId>(() => {
     const valid = gameTypeOptions.some((option) => option.id === gameTypeParam);
-    return valid ? (gameTypeParam as GameTypeId) : "all";
+    return valid ? (gameTypeParam as GameTypeId) : DEFAULT_LEADERBOARD_GAME_TYPE;
   }, [gameTypeParam]);
   const [showMoney, setShowMoney] = useState(readShowMoneyFromStorage);
   const [playerSort, setPlayerSort] = useState<{
@@ -158,18 +159,15 @@ export function LeaderboardsPage() {
   );
 
   useEffect(() => {
-    if (!gameTypeParam || gameTypeParam === "all") {
-      return;
-    }
     const valid = gameTypeOptions.some((option) => option.id === gameTypeParam);
     if (!valid) {
-      navigate("/leaderboards", { replace: true });
+      navigate(`/leaderboards/${DEFAULT_LEADERBOARD_GAME_TYPE}`, { replace: true });
     }
   }, [gameTypeParam, navigate]);
 
   const navigateToFilter = useCallback(
-    (gameType: GameTypeId | "all") => {
-      navigate(gameType === "all" ? "/leaderboards" : `/leaderboards/${gameType}`);
+    (gameType: GameTypeId) => {
+      navigate(`/leaderboards/${gameType}`);
     },
     [navigate],
   );
@@ -361,18 +359,6 @@ export function LeaderboardsPage() {
         />
         <div className="stack-xs leaderboard-header-controls">
           <div className="filter-row" role="tablist" aria-label="Game filters">
-              <button
-                type="button"
-                className={
-                  selectedGameType === "all"
-                    ? "filter-toggle filter-toggle-active"
-                    : "filter-toggle"
-                }
-                onClick={() => navigateToFilter("all")}
-              >
-                <IconGlyph name="all" className="filter-toggle-icon" />
-                <span className="filter-toggle-label">All</span>
-              </button>
               {gameTypeOptions.map((option) => (
                 <button
                   key={option.id}

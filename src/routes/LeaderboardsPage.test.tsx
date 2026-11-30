@@ -388,12 +388,23 @@ describe("LeaderboardsPage", () => {
     expect(screen.getByText("Viewing 2025 Season")).toBeInTheDocument();
   });
 
-  it("shows no season picker on the All leaderboard", async () => {
+  it("has no All leaderboard and opens on basketball", async () => {
     renderLeaderboards("/leaderboards");
     await screen.findByRole("columnheader", { name: "Player" });
     expect(
-      screen.queryByRole("combobox", { name: /season/i }),
+      screen.queryByRole("button", { name: "All" }),
     ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetchLeaderboardsMock).toHaveBeenCalledWith(
+        "basketball",
+        expect.anything(),
+      );
+    });
+    expect(fetchLeaderboardsMock).not.toHaveBeenCalledWith(
+      "all",
+      expect.anything(),
+    );
+    expect(fetchLeaderboardsMock).not.toHaveBeenCalledWith("all", undefined);
     expect(fetchFtlSeasonsMock).not.toHaveBeenCalled();
   });
 });
