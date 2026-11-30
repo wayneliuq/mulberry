@@ -106,7 +106,7 @@ export function hoistGlobalFlags(tokens: string[]): string[] {
 /** Subcommands that write, per command (see `run` in mulberry.ts). */
 const WRITE_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
   player: new Set(["add", "rename", "family", "ghost", "delete"]),
-  game: new Set(["new", "set", "add", "lock", "unlock", "only", "remove", "settle", "unsettle", "delete"]),
+  game: new Set(["new", "set", "add", "ghost", "lock", "unlock", "only", "remove", "settle", "unsettle", "delete"]),
   teams: new Set(["pick"]),
   lineups: new Set(["pick"]),
   round: new Set(["add", "delete"]),

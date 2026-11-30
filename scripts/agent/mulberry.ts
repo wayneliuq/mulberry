@@ -139,6 +139,9 @@ type RoundPayload = import("../../src/features/rounds/roundBuilders.ts").RoundPa
 type AdminWriteAction = import("../../src/lib/api/types.ts").AdminWriteAction;
 type BasketballTeamChoice = import("../../src/features/basketball/basketballTeams.ts").BasketballTeamChoice;
 type BasketballMatchup = import("../../src/features/basketball/basketballTeams.ts").BasketballMatchup;
+const { addGhostPlayersToGame, MAX_GHOSTS_PER_ADD } = await import(
+  "../../src/features/players/ghostPlayers.ts"
+);
 
 const GAME_TYPE_IDS = gameTypeOptions.map((option) => option.id) as GameTypeId[];
 const GAME_TYPE_ALIASES: Record<string, GameTypeId> = {
@@ -492,6 +495,26 @@ async function cmdGame(sub: string | undefined, args: ParsedArgs) {
             ? `added ${fresh.map((p) => `#${p.id} ${p.displayName}`).join(", ")}`
             : "nothing to add (already in game)",
         ),
+      );
+      return;
+    }
+    case "ghost": {
+      // On-the-spot score-neutral fill-ins, same writes as the UI's "+ Ghost".
+      const game = await gameFromArgs(args);
+      assertOpen(game);
+      const countRef = args.positionals[0] ?? "1";
+      const count = Number(countRef);
+      if (!/^\d+$/.test(countRef) || count < 1 || count > MAX_GHOSTS_PER_ADD) {
+        throw new CliError(`Usage: game ghost [count 1-${MAX_GHOSTS_PER_ADD}]`);
+      }
+      const created = await addGhostPlayersToGame({
+        write: (action, payload) => write(action as AdminWriteAction, payload),
+        gameId: game.id,
+        count,
+        existingPlayerNames: (await activePlayers()).map((p) => p.displayName),
+      });
+      emit({ addedPlayerIds: created.map((g) => g.id), ghosts: created }, () =>
+        out(`added ghost ${created.map((g) => `#${g.id} ${g.displayName}`).join(", ")}`),
       );
       return;
     }
@@ -1066,6 +1089,7 @@ Global: --json (machine output)  -g/--game <game>  -n/--dry-run (rounds)
   game new <type> [--name N] [--basis N] [--cents N] [players...] [--create]
   game show [--rounds N] | set [--name N] [--basis N] [--cents N]
   game add <players...> [--create] | remove <players...>
+  game ghost [count]   add one-time ghost fill-ins (always 0 pts)
   game lock|unlock <players...>|--all | only <players...>   (unlocked = playing)
   game settle | unsettle | delete --yes
   teams pick [--teams 2-6] | teams list  (basketball)

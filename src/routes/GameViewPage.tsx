@@ -65,6 +65,7 @@ import {
   priorBasketballMatchesFromSeasonHistory,
 } from "../features/game-types/basketball";
 import { AddPlayersDrawer } from "../features/players/AddPlayersDrawer";
+import { addGhostPlayersToGame } from "../features/players/ghostPlayers";
 import {
   PlayerSortButtons,
   type PlayerSortMode,
@@ -77,7 +78,7 @@ import { copy } from "../features/ui/copy";
 import { SectionHeader } from "../features/ui/SectionHeader";
 import { warmAdminWrite } from "../lib/api/warmup";
 import { adminWrite } from "../lib/api/admin";
-import type { BasketballTeamPreset } from "../lib/api/types";
+import type { AdminWriteAction, BasketballTeamPreset } from "../lib/api/types";
 import {
   fetchBasketballRoundHistory,
   fetchPlayerRoundCountsByGameType,
@@ -424,6 +425,26 @@ export function GameViewPage() {
       setSelectedPlayerIds([]);
       setShowAddPlayers(false);
       await invalidateGameData();
+    },
+  });
+
+  const addGhostMutation = useMutation({
+    mutationFn: async () => {
+      const adminPassword = requireAdminPassword();
+      return addGhostPlayersToGame({
+        write: (action, payload) =>
+          adminWrite({
+            action: action as AdminWriteAction,
+            password: adminPassword,
+            ...payload,
+          }),
+        gameId,
+        count: 1,
+        existingPlayerNames: allPlayers.map((player) => player.displayName),
+      });
+    },
+    onSuccess: async () => {
+      await invalidateGameData({ awaitPlayers: true });
     },
   });
 
@@ -1106,6 +1127,19 @@ export function GameViewPage() {
               >
                 {copy.gameView.addPlayers}
               </button>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={
+                  !isAdmin || game.status === "settled" || addGhostMutation.isPending
+                }
+                title={copy.gameView.addGhostHint}
+                onClick={() => void addGhostMutation.mutateAsync()}
+              >
+                {addGhostMutation.isPending
+                  ? copy.gameView.addingGhost
+                  : copy.gameView.addGhost}
+              </button>
               {game.gameTypeId === "basketball" ? (
                 <button
                   type="button"
@@ -1129,6 +1163,10 @@ export function GameViewPage() {
             </>
           }
         />
+
+        {addGhostMutation.error ? (
+          <p className="form-error">{addGhostMutation.error.message}</p>
+        ) : null}
 
         {game.gameTypeId === "basketball" && showPickTeamsDialog ? (
           <BasketballPickTeamsDialog

@@ -20,6 +20,7 @@ const commandGroups: Array<{ title: string; lines: string[] }> = [
       "games [--type T] [--open|--settled]",
       "game new <type> [--name N] [players...]",
       "game show",
+      "game ghost [count]",
       "game lock <players...>",
       "game unlock <players...>",
       "game settle",
