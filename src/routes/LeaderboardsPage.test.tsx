@@ -4,17 +4,24 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { vi } from "vitest";
 import { AdminSessionProvider } from "../features/admin/AdminSessionContext";
-import { fetchBasketballSeasons, fetchLeaderboards } from "../lib/api/read";
+import { buildFtlSeasons } from "../features/ftl/seasons";
+import {
+  fetchBasketballSeasons,
+  fetchFtlSeasons,
+  fetchLeaderboards,
+} from "../lib/api/read";
 import type { LeaderboardData } from "../lib/api/types";
 import { LeaderboardsPage } from "./LeaderboardsPage";
 
 vi.mock("../lib/api/read", () => ({
   fetchLeaderboards: vi.fn(),
   fetchBasketballSeasons: vi.fn(),
+  fetchFtlSeasons: vi.fn(),
 }));
 
 const fetchLeaderboardsMock = vi.mocked(fetchLeaderboards);
 const fetchBasketballSeasonsMock = vi.mocked(fetchBasketballSeasons);
+const fetchFtlSeasonsMock = vi.mocked(fetchFtlSeasons);
 
 function renderLeaderboards(initialEntry: string = "/leaderboards") {
   const queryClient = new QueryClient({
@@ -138,6 +145,10 @@ describe("LeaderboardsPage", () => {
     window.localStorage.clear();
     fetchLeaderboardsMock.mockReset();
     fetchBasketballSeasonsMock.mockReset();
+    fetchFtlSeasonsMock.mockReset();
+    fetchFtlSeasonsMock.mockResolvedValue(
+      buildFtlSeasons("2025-03-01T20:00:00Z", new Date("2026-11-30T20:00:00Z")),
+    );
     fetchLeaderboardsMock.mockResolvedValue({
       players: samplePlayers,
       families: sampleFamilies,
@@ -334,5 +345,66 @@ describe("LeaderboardsPage", () => {
       const opts = lastCall[1] as { applyMinRoundsFilter?: boolean } | undefined;
       expect(opts?.applyMinRoundsFilter).toBe(true);
     });
+  });
+
+  it("scopes the Fight the Landlord leaderboard to the current calendar-year season", async () => {
+    renderLeaderboards("/leaderboards/fight-the-landlord");
+
+    await screen.findByRole("columnheader", { name: "Player" });
+    expect(
+      await screen.findByText(/New season starts on January 1, 2027/),
+    ).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(fetchLeaderboardsMock).toHaveBeenCalledWith(
+        "fight-the-landlord",
+        expect.objectContaining({
+          ftlSeasonId: 2026,
+          applyMinRoundsFilter: true,
+          minRounds: 5,
+        }),
+      );
+    });
+  });
+
+  it("shows a past Fight the Landlord season when picked", async () => {
+    const user = userEvent.setup();
+    renderLeaderboards("/leaderboards/fight-the-landlord");
+
+    const picker = await screen.findByRole("combobox", { name: /season/i });
+    await waitFor(() => {
+      expect(
+        within(picker).getByRole("option", { name: "2026 Season (current)" }),
+      ).toBeInTheDocument();
+    });
+    await user.selectOptions(picker, "2025");
+
+    await waitFor(() => {
+      expect(fetchLeaderboardsMock).toHaveBeenLastCalledWith(
+        "fight-the-landlord",
+        expect.objectContaining({ ftlSeasonId: 2025 }),
+      );
+    });
+    expect(screen.getByText("Viewing 2025 Season")).toBeInTheDocument();
+  });
+
+  it("has no All leaderboard and opens on basketball", async () => {
+    renderLeaderboards("/leaderboards");
+    await screen.findByRole("columnheader", { name: "Player" });
+    expect(
+      screen.queryByRole("button", { name: "All" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetchLeaderboardsMock).toHaveBeenCalledWith(
+        "basketball",
+        expect.anything(),
+      );
+    });
+    expect(fetchLeaderboardsMock).not.toHaveBeenCalledWith(
+      "all",
+      expect.anything(),
+    );
+    expect(fetchLeaderboardsMock).not.toHaveBeenCalledWith("all", undefined);
+    expect(fetchFtlSeasonsMock).not.toHaveBeenCalled();
   });
 });

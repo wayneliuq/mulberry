@@ -1,11 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchBasketballDashboardData,
   fetchBasketballSeasons,
+  fetchFtlDashboardData,
+  fetchFtlSeasons,
 } from "../lib/api/read";
+import { buildFtlSeasons } from "../features/ftl/seasons";
 import {
   NBA_COMP_ANCHOR_STORAGE_KEY,
   NBA_COMPARISON_SECTION_TITLE,
@@ -17,10 +21,14 @@ import { DashboardsPage } from "./DashboardsPage";
 vi.mock("../lib/api/read", () => ({
   fetchBasketballDashboardData: vi.fn(),
   fetchBasketballSeasons: vi.fn(),
+  fetchFtlDashboardData: vi.fn(),
+  fetchFtlSeasons: vi.fn(),
 }));
 
 const fetchBasketballDashboardDataMock = vi.mocked(fetchBasketballDashboardData);
 const fetchBasketballSeasonsMock = vi.mocked(fetchBasketballSeasons);
+const fetchFtlDashboardDataMock = vi.mocked(fetchFtlDashboardData);
+const fetchFtlSeasonsMock = vi.mocked(fetchFtlSeasons);
 
 const mockSeasonsPayload = {
   seasons: [
@@ -162,5 +170,48 @@ describe("DashboardsPage", () => {
     renderDashboardsPage();
 
     expect(await screen.findByText("dashboard failed")).toBeInTheDocument();
+  });
+
+  it("scopes the Fight the Landlord dashboard to the picked calendar-year season", async () => {
+    fetchFtlSeasonsMock.mockResolvedValue(
+      buildFtlSeasons("2025-03-01T20:00:00Z", new Date("2026-11-30T20:00:00Z")),
+    );
+    fetchFtlDashboardDataMock.mockResolvedValue({
+      players: [],
+      rounds: [],
+      roundEntries: [],
+      ghostPlayerIds: [],
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AdminSessionProvider>
+          <MemoryRouter initialEntries={["/dashboards/ftl"]}>
+            <Routes>
+              <Route path="/dashboards/:dashboardType" element={<DashboardsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AdminSessionProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(fetchFtlDashboardDataMock).toHaveBeenCalledWith(2026);
+    });
+    expect(
+      await screen.findByText(/New season starts on January 1, 2027/),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: /season/i }),
+      "2025",
+    );
+    await waitFor(() => {
+      expect(fetchFtlDashboardDataMock).toHaveBeenLastCalledWith(2025);
+    });
+    expect(await screen.findByText("Viewing 2025 Season")).toBeInTheDocument();
   });
 });
