@@ -4,6 +4,7 @@ import {
 } from "react-router-dom";
 import { AppLayout } from "./features/layout/AppLayout";
 import { AdminConsolePage } from "./routes/AdminConsolePage";
+import { AgentCliHelpPage } from "./routes/AgentCliHelpPage";
 import { DashboardsPage } from "./routes/DashboardsPage";
 import { GameViewPage } from "./routes/GameViewPage";
 import { GamesPage } from "./routes/GamesPage";
@@ -37,6 +38,10 @@ export const appRoutes: RouteObject[] = [
       {
         path: "admin",
         element: <AdminConsolePage />,
+      },
+      {
+        path: "admin/agent-cli",
+        element: <AgentCliHelpPage />,
       },
       {
         path: "games/:gameId",

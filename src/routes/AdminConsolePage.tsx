@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { useAdminSession } from "../features/admin/AdminSessionContext";
 import {
   PlayerSortButtons,
@@ -169,6 +170,11 @@ export function AdminConsolePage() {
           eyebrow={copy.admin.eyebrow}
           title={copy.admin.title}
           subtitle={copy.admin.subtitle}
+          actions={
+            <Link to="/admin/agent-cli" className="secondary-button link-button">
+              {copy.admin.agentCliLink}
+            </Link>
+          }
           status={
             <span className={isAdmin ? "pill pill-success" : "pill"}>
               {isAdmin ? copy.admin.ready : copy.admin.locked}

@@ -111,6 +111,14 @@ export const copy = {
     saveFamily: "Save family",
     ready: "Ready",
     locked: "Locked",
+    agentCliLink: "Agent CLI help",
+  },
+  agentCli: {
+    eyebrow: "Admin",
+    title: "Agent CLI",
+    subtitle: "Run Mulberry from a terminal or an AI agent",
+    back: "Back to admin",
+    fullReference: "Full command reference (docs/agent-cli.md)",
   },
   common: {
     done: "Done",
