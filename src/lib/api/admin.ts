@@ -53,6 +53,32 @@ function formatFunctionsInvokeError(error: unknown, data: unknown): string {
   return "Admin request failed.";
 }
 
+/**
+ * supabase-js reports a non-2xx edge function reply as a generic "non-2xx
+ * status code" error and leaves the reply on `error.context` as an unread
+ * Response. Read its JSON body so the server's own message (e.g. "Invalid
+ * admin password", a validation error) reaches the caller.
+ */
+async function readFunctionsErrorBody(error: unknown): Promise<unknown> {
+  if (!error || typeof error !== "object" || !("context" in error)) {
+    return null;
+  }
+  const context = (error as { context?: unknown }).context;
+  if (
+    context &&
+    typeof context === "object" &&
+    "clone" in context &&
+    typeof (context as Response).clone === "function"
+  ) {
+    try {
+      return await (context as Response).clone().json();
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export async function verifyAdminPassword(password: string) {
   const { data, error } = await supabase.functions.invoke<AdminLoginResponse>(
     "admin-login",
@@ -64,7 +90,9 @@ export async function verifyAdminPassword(password: string) {
   );
 
   if (error) {
-    throw new Error(error.message);
+    throw new Error(
+      formatFunctionsInvokeError(error, await readFunctionsErrorBody(error)),
+    );
   }
 
   if (!data?.ok) {
@@ -84,7 +112,8 @@ export async function adminWrite<
 
   const bodyError = readErrorMessageFromInvokeBody(data);
   if (error || bodyError) {
-    throw new Error(formatFunctionsInvokeError(error, data));
+    const errorBody = data ?? (await readFunctionsErrorBody(error));
+    throw new Error(formatFunctionsInvokeError(error, errorBody));
   }
 
   return data as TResponse;
