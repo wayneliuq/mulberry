@@ -34,30 +34,29 @@ import {
   type BasketballTeamLetter,
 } from "../features/basketball/basketballTeams";
 import { useBasketballSeasons } from "../features/basketball/useBasketballSeasons";
-import { calculateDixitRound } from "../features/game-types/dixit";
-import {
-  calculateFightTheLandlordRound,
-  calculateSeeBottomCardRound,
-  FTL_SEE_BOTTOM_CARD_COST,
-} from "../features/game-types/fightTheLandlord";
+import { FTL_SEE_BOTTOM_CARD_COST } from "../features/game-types/fightTheLandlord";
 import { getGameTypeOption } from "../features/game-types";
 import { buildBasketballScoredRoundEntries } from "../features/game-types/basketballRoundDraft";
-import {
-  MANUAL_BALANCE_NO_AUTO_SLOTS_MESSAGE,
-  balanceManualPointEntries,
-  clampToTwoDecimals,
-  finalizeRoundPointEntriesForSubmit,
-  parseManualPointInputs,
-} from "../features/game-types/manualPointBalance";
+import { clampToTwoDecimals } from "../features/game-types/manualPointBalance";
 import { ManualRoundForm } from "../features/rounds/ManualRoundForm";
 import { RoundFormFooter } from "../features/rounds/RoundFormFooter";
 import {
+  RoundBuildError,
+  buildBasketballManualRound,
+  buildBasketballRound,
+  buildDixitRound,
+  buildFightTheLandlordRound,
+  buildFtlSeeBottomCardRound,
+  buildManualModeRound,
+  buildTexasHoldemRound,
+  buildWerewolvesRound,
+  type RoundPayload,
+} from "../features/rounds/roundBuilders";
+import {
   type WerewolfTeamId,
   WEREWOLF_TEAMS,
-  calculateWerewolvesRound,
 } from "../features/game-types/werewolves";
 import {
-  DEFAULT_BASKETBALL_LEDGER_SCALE,
   balanceBasketballTeams,
   BASKETBALL_TEAM_BALANCE_MAX_PLAYERS,
   formatSignedPoints,
@@ -73,10 +72,6 @@ import {
 } from "../features/players/SortablePlayerList";
 import { OptionPillGroup } from "../features/ui/OptionPillGroup";
 import { PlayerPill } from "../features/ui/PlayerPill";
-import {
-  balanceManualEntriesExcludingGhosts,
-  mergeCalculatedEntriesWithGhostZeros,
-} from "../features/players/playerEligibility";
 import { IconGlyph } from "../features/ui/IconGlyph";
 import { copy } from "../features/ui/copy";
 import { SectionHeader } from "../features/ui/SectionHeader";
@@ -700,108 +695,44 @@ export function GameViewPage() {
   const MANUAL_INPUT_HELPER =
     "0 = auto-split among players at 0; enter a non-zero value to fix that player's delta.";
 
-  async function submitBalancedManualRound({
-    inputs,
-    playerIds,
-    metadata,
-    nameById,
-  }: {
-    inputs: Record<number, string>;
-    playerIds: number[];
-    metadata: Record<string, unknown>;
-    nameById: Map<number, string>;
-  }) {
-    const balance = balanceManualEntriesExcludingGhosts(
-      parseManualPointInputs(inputs, playerIds),
-      ghostPlayerIds,
-    );
-    if (!balance.ok) {
-      window.alert(MANUAL_BALANCE_NO_AUTO_SLOTS_MESSAGE);
-      return;
+  /**
+   * Runs a pure round builder and saves its payload. Builder input errors are
+   * shown as an alert, exactly as the inline handlers used to do. The builders
+   * live in `features/rounds/roundBuilders.ts`, shared with the agent CLI.
+   */
+  async function submitBuiltRound(build: () => RoundPayload) {
+    let payload: RoundPayload;
+    try {
+      payload = build();
+    } catch (error) {
+      if (error instanceof RoundBuildError) {
+        window.alert(error.message);
+        return false;
+      }
+      throw error;
     }
-
-    const scoringPlayerIds = playerIds.filter((id) => !ghostPlayerIds.has(id));
-    const { entries, total, balanced } = finalizeRoundPointEntriesForSubmit(
-      balance.entries.map((entry) => ({
-        playerId: entry.playerId,
-        pointDelta: entry.pointDelta,
-      })),
-      scoringPlayerIds.length > 0 ? scoringPlayerIds : playerIds,
-    );
-    if (!balanced) {
-      window.alert(
-        `Round entries do not balance (total ${total.toFixed(2)}). Use Balance to zero, then save.`,
-      );
-      return;
-    }
-    const summaryText = entries
-      .map((entry) => {
-        const name = nameById.get(entry.playerId) ?? entry.playerId;
-        const rounded = clampToTwoDecimals(entry.pointDelta);
-        return `${name} ${rounded > 0 ? "+" : ""}${rounded}`;
-      })
-      .join(", ");
-
-    await createRoundMutation.mutateAsync({
-      entries,
-      summaryText,
-      metadata,
-    });
+    await createRoundMutation.mutateAsync(payload);
+    return true;
   }
 
   async function handleTexasHoldemRoundSubmit() {
-    const playerIds = unlockedPlayers.map((player) => player.playerId);
-    const nameById = new Map(
-      unlockedPlayers.map((player) => [player.playerId, player.displayName]),
+    await submitBuiltRound(() =>
+      buildTexasHoldemRound({
+        players: unlockedPlayers,
+        inputs: texasPointInputs,
+        ghostPlayerIds,
+      }),
     );
-    await submitBalancedManualRound({
-      inputs: texasPointInputs,
-      playerIds,
-      metadata: { mode: "texas-holdem" },
-      nameById,
-    });
   }
 
   async function handleDixitRoundSubmit() {
-    const scoringPlayers = unlockedPlayers.filter(
-      (player) => !ghostPlayerIds.has(player.playerId),
+    await submitBuiltRound(() =>
+      buildDixitRound({
+        players: unlockedPlayers,
+        inputs: dixitPointInputs,
+        ghostPlayerIds,
+      }),
     );
-    const entries = scoringPlayers.map((player) => ({
-      playerId: player.playerId,
-      pointDelta: clampToTwoDecimals(
-        Number(dixitPointInputs[player.playerId] ?? 0),
-      ),
-      joinOrder: player.joinOrder,
-    }));
-    const result = calculateDixitRound({ entries });
-    const outbound = mergeCalculatedEntriesWithGhostZeros(
-      result.entries.map((entry) => ({
-        playerId: Number(entry.playerId),
-        pointDelta: clampToTwoDecimals(entry.pointDelta),
-      })),
-      unlockedPlayers.map((player) => player.playerId),
-      ghostPlayerIds,
-    );
-    const byPlayerId = new Map(
-      outbound.map((entry) => [entry.playerId, entry.pointDelta]),
-    );
-    const summaryText = [...unlockedPlayers]
-      .sort((a, b) => a.joinOrder - b.joinOrder)
-      .map((player) => {
-        const pointDelta = byPlayerId.get(player.playerId) ?? 0;
-        const rounded = clampToTwoDecimals(pointDelta);
-        return `${player.displayName} ${rounded > 0 ? "+" : ""}${rounded}`;
-      })
-      .join(", ");
-
-    await createRoundMutation.mutateAsync({
-      entries: outbound,
-      summaryText,
-      metadata: {
-        mode: "dixit",
-        rawEntries: entries,
-      },
-    });
   }
 
   async function handleFightTheLandlordRoundSubmit() {
@@ -811,162 +742,73 @@ export function GameViewPage() {
       return;
     }
 
-    const scoringPlayers = unlockedPlayers.filter(
-      (player) => !ghostPlayerIds.has(player.playerId),
-    );
-    const activePlayerIds = scoringPlayers.map((player) =>
-      String(player.playerId),
-    );
-    const landlordSideSelections: string[] = [];
-    for (const player of scoringPlayers) {
-      const count = landlordValues.selections[player.playerId] ?? 0;
-      for (let i = 0; i < count; i += 1) {
-        landlordSideSelections.push(String(player.playerId));
-      }
-    }
-
-    if (landlordSideSelections.length === 0) {
-      window.alert("Select at least one landlord-side selection.");
-      return;
-    }
-
-    const result = calculateFightTheLandlordRound({
-      activePlayerIds,
-      landlordSideSelections,
-      outcome: landlordValues.outcome,
-      pointBasis: currentGame.pointBasis,
-      numBombs: landlordValues.numBombs,
-      gameMultiplier: landlordValues.gameMultiplier,
-    });
-
-    const playerNameById = new Map(
-      unlockedPlayers.map((player) => [String(player.playerId), player.displayName]),
-    );
-    const entries = mergeCalculatedEntriesWithGhostZeros(
-      result.entries.map((entry) => ({
-        playerId: Number(entry.playerId),
-        pointDelta: entry.pointDelta,
-      })),
-      unlockedPlayers.map((player) => player.playerId),
-      ghostPlayerIds,
-    );
-    const summaryText = entries
-      .map((entry) => {
-        const displayName = playerNameById.get(String(entry.playerId)) ?? entry.playerId;
-        return `${displayName} ${entry.pointDelta > 0 ? "+" : ""}${entry.pointDelta}`;
-      })
-      .join(", ");
-
-    await createRoundMutation.mutateAsync({
-      entries,
-      summaryText,
-      metadata: {
-        mode: "fight-the-landlord",
+    await submitBuiltRound(() =>
+      buildFightTheLandlordRound({
+        players: unlockedPlayers,
+        ghostPlayerIds,
+        pointBasis: currentGame.pointBasis,
         outcome: landlordValues.outcome,
-        landlordSideSelections: landlordSideSelections.map((id) => Number(id)),
         numBombs: landlordValues.numBombs,
         gameMultiplier: landlordValues.gameMultiplier,
-      },
-    });
+        selections: landlordValues.selections,
+      }),
+    );
   }
 
   async function handleFtlSeeBottomCardSubmit() {
     if (!game) {
       return;
     }
-    const userPlayerId = ftlSeeBottomCardPlayerId;
-    if (userPlayerId === null) {
-      window.alert("Select who used See Bottom Card.");
-      return;
-    }
-    const scoringPlayers = sortedUnlockedPlayers.filter(
-      (player) => !ghostPlayerIds.has(player.playerId),
+    await submitBuiltRound(() =>
+      buildFtlSeeBottomCardRound({
+        players: unlockedPlayers,
+        recipientOrder: sortedUnlockedPlayers,
+        ghostPlayerIds,
+        userPlayerId: ftlSeeBottomCardPlayerId,
+      }),
     );
-    const calculated = calculateSeeBottomCardRound({
-      activePlayerIds: scoringPlayers.map((player) => player.playerId),
-      userPlayerId,
-    });
-    const entries = mergeCalculatedEntriesWithGhostZeros(
-      calculated,
-      unlockedPlayers.map((player) => player.playerId),
-      ghostPlayerIds,
-    );
-    const nameById = new Map(
-      unlockedPlayers.map((player) => [player.playerId, player.displayName]),
-    );
-    const summaryText = `See Bottom Card: ${entries
-      .map((entry) => {
-        const name = nameById.get(entry.playerId) ?? entry.playerId;
-        return `${name} ${entry.pointDelta > 0 ? "+" : ""}${entry.pointDelta}`;
-      })
-      .join(", ")}`;
-
-    await createRoundMutation.mutateAsync({
-      entries,
-      summaryText,
-      metadata: {
-        mode: "fight-the-landlord",
-        seeBottomCard: true,
-        seeBottomCardPlayerId: userPlayerId,
-      },
-    });
   }
 
   async function handleFtlManualSubmit() {
     if (!game) {
       return;
     }
-    const playerIds = unlockedPlayers.map((player) => player.playerId);
-    const nameById = new Map(
-      unlockedPlayers.map((player) => [player.playerId, player.displayName]),
-    );
-    await submitBalancedManualRound({
-      inputs: ftlManualInputs,
-      playerIds,
-      metadata: {
+    await submitBuiltRound(() =>
+      buildManualModeRound({
         mode: "fight-the-landlord",
-        manualInput: true,
-      },
-      nameById,
-    });
+        players: unlockedPlayers,
+        inputs: ftlManualInputs,
+        ghostPlayerIds,
+      }),
+    );
   }
 
   async function handleWerewolvesManualSubmit() {
     if (!game || unlockedPlayers.length < 3) {
       return;
     }
-    const playerIds = unlockedPlayers.map((player) => player.playerId);
-    const nameById = new Map(
-      unlockedPlayers.map((player) => [player.playerId, player.displayName]),
-    );
-    await submitBalancedManualRound({
-      inputs: werewolfManualInputs,
-      playerIds,
-      metadata: {
+    await submitBuiltRound(() =>
+      buildManualModeRound({
         mode: "werewolves",
-        manualInput: true,
-      },
-      nameById,
-    });
+        players: unlockedPlayers,
+        inputs: werewolfManualInputs,
+        ghostPlayerIds,
+      }),
+    );
   }
 
   async function handleDixitManualSubmit() {
     if (!game) {
       return;
     }
-    const playerIds = unlockedPlayers.map((player) => player.playerId);
-    const nameById = new Map(
-      unlockedPlayers.map((player) => [player.playerId, player.displayName]),
-    );
-    await submitBalancedManualRound({
-      inputs: dixitManualInputs,
-      playerIds,
-      metadata: {
+    await submitBuiltRound(() =>
+      buildManualModeRound({
         mode: "dixit",
-        manualInput: true,
-      },
-      nameById,
-    });
+        players: unlockedPlayers,
+        inputs: dixitManualInputs,
+        ghostPlayerIds,
+      }),
+    );
   }
 
   async function handleBasketballManualSubmit() {
@@ -974,117 +816,34 @@ export function GameViewPage() {
       return;
     }
 
-    const { teamAPlayerIds: teamA, teamBPlayerIds: teamB } =
-      basketballMatchupRosters(
-        sortedUnlockedPlayers.map((player) => player.playerId),
-        basketballTeamByPlayerId,
-        basketballMatchup,
-      );
-
-    if (teamA.length < 1 || teamB.length < 1) {
-      window.alert(copy.gameView.basketballMatchupNeedsBothTeams(basketballMatchup));
-      return;
-    }
-
-    const rosterIds = [...teamA, ...teamB];
-    const nameById = new Map(
-      sortedUnlockedPlayers.map((player) => [player.playerId, player.displayName]),
+    await submitBuiltRound(() =>
+      buildBasketballManualRound({
+        players: sortedUnlockedPlayers,
+        teamByPlayerId: basketballTeamByPlayerId,
+        matchup: basketballMatchup,
+        inputs: basketballManualInputs,
+        ghostPlayerIds,
+      }),
     );
-    await submitBalancedManualRound({
-      inputs: basketballManualInputs,
-      playerIds: rosterIds,
-      metadata: {
-        mode: "basketball",
-        manualInput: true,
-        teamAPlayerIds: teamA,
-        teamBPlayerIds: teamB,
-      },
-      nameById,
-    });
   }
 
   async function handleWerewolvesRoundSubmit() {
     if (!game || unlockedPlayers.length < 3) return;
-    const scoringPlayers = unlockedPlayers.filter(
-      (player) => !ghostPlayerIds.has(player.playerId),
-    );
-    if (scoringPlayers.length < 3) {
-      window.alert("Need at least three scoring (non-ghost) unlocked players.");
-      return;
-    }
-    const activePlayerIds = scoringPlayers.map((p) => String(p.playerId));
-    const playerAssignments = activePlayerIds.map((playerId) => ({
-      playerId,
-      team: (werewolfValues.playerTeams[Number(playerId)] ??
-        "villager") as WerewolfTeamId,
-    }));
-    const result = calculateWerewolvesRound({
-      activePlayerIds,
-      pointBasis: game.pointBasis,
-      playerAssignments,
-      survivedPlayerIds: werewolfValues.survivedIds
-        .filter((id) => !ghostPlayerIds.has(id))
-        .map(String),
-      winningTeamIds: werewolfValues.winningTeamIds,
-    });
-    const playerNameById = new Map(
-      unlockedPlayers.map((p) => [String(p.playerId), p.displayName]),
-    );
-    const entries = mergeCalculatedEntriesWithGhostZeros(
-      result.entries.map((entry) => ({
-        playerId: Number(entry.playerId),
-        pointDelta: entry.pointDelta,
-      })),
-      unlockedPlayers.map((player) => player.playerId),
-      ghostPlayerIds,
-    );
-    const summaryText = entries
-      .map(
-        (e) =>
-          `${playerNameById.get(String(e.playerId)) ?? e.playerId} ${e.pointDelta > 0 ? "+" : ""}${e.pointDelta}`,
-      )
-      .join(", ");
-    await createRoundMutation.mutateAsync({
-      entries,
-      summaryText,
-      metadata: {
-        mode: "werewolves",
+    const currentGame = game;
+    await submitBuiltRound(() =>
+      buildWerewolvesRound({
+        players: unlockedPlayers,
+        ghostPlayerIds,
+        pointBasis: currentGame.pointBasis,
+        playerTeams: werewolfValues.playerTeams,
+        survivedIds: werewolfValues.survivedIds,
         winningTeamIds: werewolfValues.winningTeamIds,
-      },
-    });
+      }),
+    );
   }
 
   async function handleBasketballRoundSubmit() {
     if (!game) {
-      return;
-    }
-
-    // A round is one matchup out of the lineup: the other teams sit it out and
-    // are simply absent from the stored `teamAPlayerIds` / `teamBPlayerIds`.
-    const { teamAPlayerIds: teamA, teamBPlayerIds: teamB } =
-      basketballMatchupRosters(
-        sortedUnlockedPlayers.map((player) => player.playerId),
-        basketballTeamByPlayerId,
-        basketballMatchup,
-      );
-
-    if (teamA.length < 1 || teamB.length < 1) {
-      window.alert(copy.gameView.basketballMatchupNeedsBothTeams(basketballMatchup));
-      return;
-    }
-
-    const scoreTeamA = Number(basketballScores.teamA);
-    const scoreTeamB = Number(basketballScores.teamB);
-
-    if (
-      !Number.isFinite(scoreTeamA) ||
-      !Number.isFinite(scoreTeamB) ||
-      !Number.isInteger(scoreTeamA) ||
-      !Number.isInteger(scoreTeamB) ||
-      scoreTeamA < 0 ||
-      scoreTeamB < 0
-    ) {
-      window.alert("Enter non-negative integer scores for both teams.");
       return;
     }
 
@@ -1093,57 +852,22 @@ export function GameViewPage() {
       return;
     }
 
-    // Always recompute from the current teams/scores. The draft is exact by
-    // construction (players + house = 0) and is never user-editable, so there
-    // is nothing to reconcile — and never run it through the cent-rounding
-    // finalizer, which would break the exact match with the OpenSkill ranking.
-    const draft = buildBasketballScoredRoundEntries({
-      seasonHistory: basketballHistoryQuery.data ?? [],
-      teamAPlayerIds: teamA,
-      teamBPlayerIds: teamB,
-      scoreTeamA,
-      scoreTeamB,
-      ghostPlayerIds,
-      scoringSystem: basketballScoringSystem,
-    });
-    if (!draft) {
-      window.alert("Could not calculate points for this matchup.");
-      return;
-    }
-    const { entries, houseDelta } = draft;
-
-    const playerNameById = new Map(
-      sortedUnlockedPlayers.map((player) => [
-        player.playerId,
-        player.displayName,
-      ]),
-    );
-    const summaryText = [
-      ...entries.map((entry) => {
-        const displayName =
-          playerNameById.get(entry.playerId) ?? entry.playerId;
-        return `${displayName} ${formatSignedPoints(entry.pointDelta)}`;
-      }),
-      `House ${formatSignedPoints(houseDelta)}`,
-    ].join(", ");
-
-    await createRoundMutation.mutateAsync({
-      entries,
-      summaryText,
-      metadata: {
-        mode: "basketball",
-        teamAPlayerIds: teamA,
-        teamBPlayerIds: teamB,
-        scoreTeamA,
-        scoreTeamB,
-        basketballLedgerScale: DEFAULT_BASKETBALL_LEDGER_SCALE,
+    // Always recompute from the current teams/scores (see buildBasketballRound).
+    const saved = await submitBuiltRound(() =>
+      buildBasketballRound({
+        players: sortedUnlockedPlayers,
+        teamByPlayerId: basketballTeamByPlayerId,
+        matchup: basketballMatchup,
+        scoreTeamA: Number(basketballScores.teamA),
+        scoreTeamB: Number(basketballScores.teamB),
+        seasonHistory: basketballHistoryQuery.data ?? [],
+        ghostPlayerIds,
         scoringSystem: basketballScoringSystem,
-        // The house line is what makes the round ledger balance exactly.
-        // Never add it to a player entry.
-        basketballHousePointDelta: houseDelta,
-      },
-    });
-    setBasketballScores({ teamA: "", teamB: "" });
+      }),
+    );
+    if (saved) {
+      setBasketballScores({ teamA: "", teamB: "" });
+    }
   }
 
   const manualPointStep =

@@ -23,7 +23,8 @@ Requirements for this game type:
 Implementation requirements:
 - add a dedicated game-type module in `src/features/game-types/`
 - register it in `src/features/game-types/index.ts`
-- integrate its round form into `src/routes/GameViewPage.tsx`
+- put its round payload builder in `src/features/rounds/roundBuilders.ts` and call it from the round form in `src/routes/GameViewPage.tsx`
+- add its round arguments to the agent CLI (`scripts/agent/mulberry.ts`, `docs/agent-cli.md`)
 - ensure the backend `admin-write` flow can persist its rounds safely
 - add unit tests with hand-worked examples
 - keep existing game types working
@@ -39,7 +40,9 @@ After changes, run build and tests and report any manual Supabase deployment ste
 - `src/features/game-types/index.ts`
 - `src/features/game-types/<newGameType>.ts`
 - `src/features/game-types/<newGameType>.test.ts`
+- `src/features/rounds/roundBuilders.ts` (+ its test)
 - `src/routes/GameViewPage.tsx`
+- `scripts/agent/mulberry.ts` and `docs/agent-cli.md` (agent CLI parity)
 - `supabase/functions/admin-write/index.ts`
 - optionally `src/lib/api/types.ts` if the history or UI shape changes
 

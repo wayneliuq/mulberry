@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "recalculate-season": "tsx scripts/recalculate-season.ts"
+    "recalculate-season": "tsx scripts/recalculate-season.ts",
+    "agent": "tsx scripts/agent/mulberry.ts"
   },
   "repository": {
     "type": "git",
