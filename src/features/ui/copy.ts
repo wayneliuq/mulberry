@@ -42,6 +42,10 @@ export const copy = {
     editing: "Editing",
     newRound: "New round",
     addPlayers: "Add players",
+    addGhost: "+ Ghost",
+    addingGhost: "Adding ghost…",
+    addGhostHint:
+      "Add a one-time fill-in player. Ghosts always score 0 and never appear on leaderboards.",
     settings: "Settings",
     saveSettings: "Save",
     roster: "Roster",

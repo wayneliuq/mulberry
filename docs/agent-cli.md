@@ -91,6 +91,7 @@ game show [--rounds N]                     header, players + totals, lineups, re
 game set [--name N] [--basis N] [--cents N]
 game add <players...> [--create]           --create makes players that don't exist yet
 game remove <players...>
+game ghost [count]                        add 1-20 fresh "Ghost N" fill-ins (default 1)
 game lock <players...>|--all               locked players sit out the next rounds
 game unlock <players...>|--all
 game only <players...>                     unlock exactly these, lock everyone else
@@ -123,6 +124,10 @@ round list
 Manual inputs follow the UI rule: a `0` (or omitted player) is an auto-split
 slot. If no slot is left, the values must already sum to zero. Ghost players are
 always forced to zero.
+
+`game ghost` makes new one-time ghost players (named `Ghost N`, flagged ghost,
+then added unlocked to the game), the same writes as the game page's
+**+ Ghost** button. Lock, unlock, team-pick or remove them like anyone else.
 
 ### Basketball teams
 
