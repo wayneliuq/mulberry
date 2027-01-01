@@ -102,6 +102,8 @@ export const copy = {
     familiesEmpty:
       "Families appear when at least two players share a family name.",
     emptyPlayers: "No standings for this filter yet.",
+    emptyFtlPlayers: (minRounds: number) =>
+      `No one has played more than ${minRounds} rounds this season yet. Players show up here once they do.`,
   },
   dashboards: {
     eyebrow: "Dashboards",
