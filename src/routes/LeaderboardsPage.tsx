@@ -13,6 +13,7 @@ import { useBasketballSeasons } from "../features/basketball/useBasketballSeason
 import { useFtlSeasons } from "../features/ftl/useFtlSeasons";
 import { useHoldemSeasons } from "../features/texas-holdem/useHoldemSeasons";
 import { SeasonToolbar } from "../features/seasons/SeasonToolbar";
+import { keepMoneyPlayers } from "../lib/api/leaderboardFilter";
 import { fetchLeaderboards } from "../lib/api/read";
 import { FTL_LEADERBOARD_MIN_ROUNDS } from "../lib/api/leaderboardFilter";
 import { formatAveragePoints, formatMoneyCents, formatPoints } from "../lib/format";
@@ -250,8 +251,14 @@ export function LeaderboardsPage() {
     [familiesWithRounds],
   );
 
+  // Ranks above still come from the full list, so the toggle never changes them.
+  const onlyMoneyPlayers =
+    showMoney && (isFtlLeaderboard || isHoldemLeaderboard);
+
   const playerRows = useMemo(() => {
-    const rows = [...rawPlayerRows];
+    const rows = onlyMoneyPlayers
+      ? keepMoneyPlayers(rawPlayerRows)
+      : [...rawPlayerRows];
     const dir = playerSort.dir === "asc" ? 1 : -1;
     rows.sort((a, b) => {
       let cmp = 0;
@@ -289,7 +296,7 @@ export function LeaderboardsPage() {
       return cmp * dir;
     });
     return rows;
-  }, [rawPlayerRows, playerSort]);
+  }, [rawPlayerRows, playerSort, onlyMoneyPlayers]);
 
   const familyRows = useMemo(() => {
     const rows = [...familiesWithRounds];

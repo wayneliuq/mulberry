@@ -926,8 +926,15 @@ export async function fetchLeaderboards(
   },
 ): Promise<LeaderboardData> {
   const [gamesResult, totalsResult, playersResult, familiesResult] = await Promise.all([
-    selectAll<{ id: string; game_type_id: GameTypeId }>((from, to) =>
-      supabase.from("games").select("id, game_type_id").range(from, to),
+    selectAll<{
+      id: string;
+      game_type_id: GameTypeId;
+      money_per_point_cents: number;
+    }>((from, to) =>
+      supabase
+        .from("games")
+        .select("id, game_type_id, money_per_point_cents")
+        .range(from, to),
     ),
     selectAll<RawGamePointTotal>((from, to) =>
       supabase
@@ -969,6 +976,9 @@ export async function fetchLeaderboards(
 
   const games = gamesResult.data;
   const gameTypeByGameId = new Map(games.map((g) => [g.id, g.game_type_id]));
+  const moneyGameIds = new Set(
+    games.filter((g) => g.money_per_point_cents > 0).map((g) => g.id),
+  );
   let filteredGameIds = new Set(
     gameTypeFilter === "all"
       ? games.map((g) => g.id)
@@ -1066,6 +1076,12 @@ export async function fetchLeaderboards(
       moneyByPlayerId.set(row.player_id, current + row.amount_cents);
     }
   }
+
+  const moneyRoundPlayerIds = new Set(
+    roundEntries
+      .filter((entry) => moneyGameIds.has(entry.game_id))
+      .map((entry) => entry.player_id),
+  );
 
   const seeBottomCardRoundIds = findFtlSeeBottomCardRoundIds(
     roundEntries,
@@ -1190,6 +1206,7 @@ export async function fetchLeaderboards(
         roundsLost: points.roundsLost,
         gamesWon: gameStats.gamesWon,
         gamesLost: gameStats.gamesLost,
+        playedMoneyRound: moneyRoundPlayerIds.has(playerId),
       };
     })
     .sort((left, right) => right.totalPoints - left.totalPoints);
