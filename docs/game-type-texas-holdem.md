@@ -64,6 +64,19 @@ Texas Hold'em uses the shared **manual input** rules (see `docs/rules.md`):
 
 ---
 
+## Seasons
+
+Texas Hold'em runs in the same calendar-year seasons as Fight the Landlord
+(see **Seasons** in `docs/game-type-fight-the-landlord.md`): Jan 1 to Dec 31 in
+America/Los_Angeles, worked out from each round's `created_at`, with no
+migration or rollover.
+
+- The leaderboard opens on the current season, with a picker for past years.
+- There is no minimum-rounds filter: most players have only a few rounds a year.
+- CLI: `leaderboard --type holdem [--season YEAR]`, `season --type holdem`.
+
+---
+
 ## When to use this game type
 
 Texas Hold'em is appropriate when:

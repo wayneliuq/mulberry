@@ -11,6 +11,7 @@ import { SectionHeader } from "../features/ui/SectionHeader";
 import { BasketballSeasonToolbar } from "../features/basketball/BasketballSeasonToolbar";
 import { useBasketballSeasons } from "../features/basketball/useBasketballSeasons";
 import { useFtlSeasons } from "../features/ftl/useFtlSeasons";
+import { useHoldemSeasons } from "../features/texas-holdem/useHoldemSeasons";
 import { SeasonToolbar } from "../features/seasons/SeasonToolbar";
 import { fetchLeaderboards } from "../lib/api/read";
 import { FTL_LEADERBOARD_MIN_ROUNDS } from "../lib/api/leaderboardFilter";
@@ -183,7 +184,16 @@ export function LeaderboardsPage() {
 
   const isFtlLeaderboard = selectedGameType === "fight-the-landlord";
   const ftlSeasons = useFtlSeasons(isFtlLeaderboard);
-  const ftlSeasonId = ftlSeasons.selectedSeasonId;
+  const isHoldemLeaderboard = selectedGameType === "texas-holdem";
+  const holdemSeasons = useHoldemSeasons(isHoldemLeaderboard);
+  // Fight the Landlord and Texas Hold'em both run in calendar-year seasons.
+  const calendarSeasons = isFtlLeaderboard
+    ? ftlSeasons
+    : isHoldemLeaderboard
+      ? holdemSeasons
+      : null;
+  const calendarSeasonId = calendarSeasons?.selectedSeasonId ?? null;
+  // Hold'em has too few rounds a year for a minimum, so everyone is listed.
   const applyMinRoundsFilter =
     (isBasketballLeaderboard && selectedSeasonId != null) || isFtlLeaderboard;
 
@@ -191,7 +201,7 @@ export function LeaderboardsPage() {
     queryKey: [
       "leaderboards",
       selectedGameType,
-      isFtlLeaderboard ? ftlSeasonId : selectedSeasonId,
+      calendarSeasons ? calendarSeasonId : selectedSeasonId,
       applyMinRoundsFilter,
     ],
     queryFn: () =>
@@ -202,18 +212,20 @@ export function LeaderboardsPage() {
               basketballSeasonId: selectedSeasonId,
               applyMinRoundsFilter,
             }
-          : isFtlLeaderboard
+          : calendarSeasons
             ? {
-                ...(ftlSeasonId != null ? { ftlSeasonId } : {}),
+                ...(calendarSeasonId != null ? { calendarSeasonId } : {}),
                 applyMinRoundsFilter,
-                minRounds: FTL_LEADERBOARD_MIN_ROUNDS,
+                ...(isFtlLeaderboard
+                  ? { minRounds: FTL_LEADERBOARD_MIN_ROUNDS }
+                  : {}),
               }
             : undefined,
       ),
     enabled: isBasketballLeaderboard
       ? selectedSeasonId !== null
-      : isFtlLeaderboard
-        ? ftlSeasonId !== null
+      : calendarSeasons
+        ? calendarSeasonId !== null
         : true,
   });
   const rawPlayerRows = leaderboardsQuery.data?.players ?? [];
@@ -336,19 +348,19 @@ export function LeaderboardsPage() {
           isLoading={seasonsQuery.isLoading}
         />
       ) : null}
-      {isFtlLeaderboard ? (
+      {calendarSeasons ? (
         <SeasonToolbar
-          seasons={ftlSeasons.seasons}
-          selectedSeasonId={ftlSeasonId}
-          onSeasonChange={ftlSeasons.setSelectedSeasonId}
-          noticeText={ftlSeasons.noticeText}
-          isLoading={ftlSeasons.seasonsQuery.isLoading}
+          seasons={calendarSeasons.seasons}
+          selectedSeasonId={calendarSeasonId}
+          onSeasonChange={calendarSeasons.setSelectedSeasonId}
+          noticeText={calendarSeasons.noticeText}
+          isLoading={calendarSeasons.seasonsQuery.isLoading}
         />
       ) : null}
-      {isFtlLeaderboard && ftlSeasons.seasonsQuery.isError ? (
+      {calendarSeasons?.seasonsQuery.isError ? (
         <p className="form-error">
-          {ftlSeasons.seasonsQuery.error instanceof Error
-            ? ftlSeasons.seasonsQuery.error.message
+          {calendarSeasons.seasonsQuery.error instanceof Error
+            ? calendarSeasons.seasonsQuery.error.message
             : "Could not load seasons."}
         </p>
       ) : null}

@@ -1,5 +1,10 @@
 import { MAX_BASKETBALL_LINEUPS_PER_GAME } from "../../features/basketball/basketballLineups";
-import { buildFtlSeasons, ftlSeasonWindow } from "../../features/ftl/seasons";
+import {
+  buildCalendarSeasons,
+  calendarSeasonWindow,
+  hasCalendarSeasons,
+  type CalendarSeasonGameTypeId,
+} from "../../features/seasons/calendarSeasons";
 import { isFtlSeeBottomCardRound } from "../../features/game-types/fightTheLandlord";
 import type { GameTypeId } from "../../features/game-types/types";
 import { selectAll, supabase } from "../supabase/client";
@@ -613,22 +618,32 @@ export async function fetchBasketballSeasons(): Promise<BasketballSeasonsPayload
 }
 
 /**
- * Fight the Landlord seasons: one per calendar year (America/Los_Angeles),
- * from the year of the first FTL round through the current year. Derived from
- * round timestamps, so there is no table and no rollover.
+ * Calendar-year seasons (America/Los_Angeles) of a game type, from the year of
+ * its first round through the current year. Derived from round timestamps, so
+ * there is no table and no rollover.
  */
-export async function fetchFtlSeasons(): Promise<GameSeasonsPayload> {
+export async function fetchCalendarSeasons(
+  gameTypeId: CalendarSeasonGameTypeId,
+): Promise<GameSeasonsPayload> {
   const { data, error } = await supabase
     .from("rounds")
     .select("created_at")
-    .eq("game_type_id", "fight-the-landlord")
+    .eq("game_type_id", gameTypeId)
     .order("created_at", { ascending: true })
     .limit(1);
   if (error) {
     throw new Error(error.message);
   }
   const first = (data as Array<{ created_at: string }> | null)?.[0];
-  return buildFtlSeasons(first?.created_at ?? null);
+  return buildCalendarSeasons(first?.created_at ?? null);
+}
+
+export function fetchFtlSeasons(): Promise<GameSeasonsPayload> {
+  return fetchCalendarSeasons("fight-the-landlord");
+}
+
+export function fetchHoldemSeasons(): Promise<GameSeasonsPayload> {
+  return fetchCalendarSeasons("texas-holdem");
 }
 
 export async function fetchBasketballRoundHistory(
@@ -903,8 +918,8 @@ export async function fetchLeaderboards(
   gameTypeFilter: GameTypeId | "all" = "all",
   options?: {
     basketballSeasonId?: number;
-    /** Fight the Landlord season id (its calendar year). */
-    ftlSeasonId?: number;
+    /** Season id (a year) for Fight the Landlord and Texas Hold'em. */
+    calendarSeasonId?: number;
     applyMinRoundsFilter?: boolean;
     /** Overrides the default `LEADERBOARD_MIN_ROUNDS` threshold. */
     minRounds?: number;
@@ -961,11 +976,11 @@ export async function fetchLeaderboards(
   );
 
   // Season-scoped leaderboards (basketball by season row, Fight the Landlord
-  // by calendar year) count only the season's rounds, and the games and
+  // and Texas Hold'em by calendar year) count only the season's rounds, and the games and
   // settlements those rounds belong to.
   let seasonRoundIds: Set<string> | null = null;
-  const ftlSeasonId =
-    gameTypeFilter === "fight-the-landlord" ? options?.ftlSeasonId : undefined;
+  const calendarSeasonId =
+    hasCalendarSeasons(gameTypeFilter) ? options?.calendarSeasonId : undefined;
   if (gameTypeFilter === "basketball" && options?.basketballSeasonId != null) {
     const { data: seasonRounds, error: seasonRoundsError } = await selectAll<{
       id: string;
@@ -983,8 +998,8 @@ export async function fetchLeaderboards(
     }
     seasonRoundIds = new Set(seasonRounds.map((row) => row.id));
     filteredGameIds = new Set(seasonRounds.map((row) => row.game_id));
-  } else if (ftlSeasonId != null) {
-    const window = ftlSeasonWindow(ftlSeasonId);
+  } else if (calendarSeasonId != null) {
+    const window = calendarSeasonWindow(calendarSeasonId);
     const { data: seasonRounds, error: seasonRoundsError } = await selectAll<{
       id: string;
       game_id: string;
@@ -992,7 +1007,7 @@ export async function fetchLeaderboards(
       supabase
         .from("rounds")
         .select("id, game_id")
-        .eq("game_type_id", "fight-the-landlord")
+        .eq("game_type_id", gameTypeFilter)
         .gte("created_at", window.startsAt)
         .lt("created_at", window.endsAt)
         .range(from, to),
@@ -1208,7 +1223,7 @@ export async function fetchLeaderboards(
     .sort((left, right) => right.totalPoints - left.totalPoints);
 
   return {
-    seasonId: options?.basketballSeasonId ?? ftlSeasonId,
+    seasonId: options?.basketballSeasonId ?? calendarSeasonId,
     players: filteredPlayerRows,
     families: familyRows,
   };
@@ -1221,7 +1236,7 @@ export async function fetchLeaderboards(
 export async function fetchFtlDashboardData(
   seasonId?: number,
 ): Promise<FtlDashboardData> {
-  const window = seasonId != null ? ftlSeasonWindow(seasonId) : null;
+  const window = seasonId != null ? calendarSeasonWindow(seasonId) : null;
   const [roundsResult, entriesResult, playersResult] = await Promise.all([
     selectAll<{
       id: string;
