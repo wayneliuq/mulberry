@@ -55,6 +55,7 @@ const samplePlayers: LeaderboardData["players"] = [
     displayName: "Delta",
     familyId: null,
     totalPoints: 80,
+    avgPointsPerRound: 3.5,
     totalMoneyCents: 100,
     roundsWon: 1,
     roundsLost: 1,
@@ -66,6 +67,7 @@ const samplePlayers: LeaderboardData["players"] = [
     displayName: "Bravo",
     familyId: null,
     totalPoints: 90,
+    avgPointsPerRound: -1.25,
     totalMoneyCents: 200,
     roundsWon: 2,
     roundsLost: 0,
@@ -77,6 +79,7 @@ const samplePlayers: LeaderboardData["players"] = [
     displayName: "Charlie",
     familyId: null,
     totalPoints: 90,
+    avgPointsPerRound: 0.4,
     totalMoneyCents: 300,
     roundsWon: 1,
     roundsLost: 1,
@@ -88,6 +91,7 @@ const samplePlayers: LeaderboardData["players"] = [
     displayName: "Alpha",
     familyId: null,
     totalPoints: 100,
+    avgPointsPerRound: 2,
     totalMoneyCents: 400,
     roundsWon: 3,
     roundsLost: 0,
@@ -182,6 +186,33 @@ describe("LeaderboardsPage", () => {
     expect(
       screen.getAllByRole("columnheader", { name: "$" }).length,
     ).toBeGreaterThanOrEqual(1);
+  });
+
+  it("shows a sortable Avg/rnd column for Fight the Landlord", async () => {
+    const user = userEvent.setup();
+    renderLeaderboards("/leaderboards/fight-the-landlord");
+
+    const sortButton = await screen.findByRole("button", { name: "Avg/rnd" });
+    await screen.findByText("3.50");
+    const names = () =>
+      within(screen.getAllByRole("table")[0]!)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[1]!.textContent);
+
+    await user.click(sortButton);
+    expect(names()).toEqual(["Delta", "Alpha", "Charlie", "Bravo"]);
+    await user.click(sortButton);
+    expect(names()).toEqual(["Bravo", "Charlie", "Alpha", "Delta"]);
+  });
+
+  it("has no Avg/rnd column for other games", async () => {
+    renderLeaderboards("/leaderboards/texas-holdem");
+
+    await screen.findByText("Delta");
+    expect(
+      screen.queryByRole("button", { name: "Avg/rnd" }),
+    ).not.toBeInTheDocument();
   });
 
   it("persists Show $ from localStorage on mount", async () => {

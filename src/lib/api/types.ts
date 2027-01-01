@@ -114,6 +114,8 @@ export type PlayerLeaderboardRow = {
   displayName: string;
   familyId: string | null;
   totalPoints: number;
+  /** Fight the Landlord only (see `ftlAveragePerRound`); null elsewhere. */
+  avgPointsPerRound: number | null;
   totalMoneyCents: number;
   roundsWon: number;
   roundsLost: number;

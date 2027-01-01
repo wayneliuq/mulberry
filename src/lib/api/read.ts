@@ -12,6 +12,7 @@ import {
   aggregatePlayerRoundCounts,
   applyLeaderboardMinRoundsFilter,
 } from "./leaderboardFilter";
+import { ftlAveragePerRound } from "../../features/ftl/averagePerRound";
 import type {
   BasketballDashboardData,
   BasketballDashboardRound,
@@ -1076,6 +1077,8 @@ export async function fetchLeaderboards(
     number,
     { totalPoints: number; roundsWon: number; roundsLost: number }
   >();
+  // Points of each won or lost round, the same rounds the win rate counts.
+  const roundPointsByPlayerId = new Map<number, number[]>();
   for (const entry of roundEntries) {
     if (hiddenPlayerIds.has(entry.player_id)) {
       continue;
@@ -1091,6 +1094,11 @@ export async function fetchLeaderboards(
     if (!seeBottomCardRoundIds.has(entry.round_id)) {
       if (entry.point_delta > 0) existing.roundsWon += 1;
       else if (entry.point_delta < 0) existing.roundsLost += 1;
+      if (entry.point_delta !== 0) {
+        const roundPoints = roundPointsByPlayerId.get(entry.player_id) ?? [];
+        roundPoints.push(entry.point_delta);
+        roundPointsByPlayerId.set(entry.player_id, roundPoints);
+      }
     }
     pointsByPlayerId.set(entry.player_id, existing);
   }
@@ -1174,6 +1182,10 @@ export async function fetchLeaderboards(
         displayName: player?.display_name ?? String(playerId),
         familyId: player?.family_id ?? null,
         totalPoints: points.totalPoints,
+        avgPointsPerRound:
+          gameTypeFilter === "fight-the-landlord"
+            ? ftlAveragePerRound(roundPointsByPlayerId.get(playerId) ?? [])
+            : null,
         totalMoneyCents: moneyByPlayerId.get(playerId) ?? 0,
         roundsWon: points.roundsWon,
         roundsLost: points.roundsLost,

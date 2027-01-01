@@ -15,7 +15,7 @@ import { useHoldemSeasons } from "../features/texas-holdem/useHoldemSeasons";
 import { SeasonToolbar } from "../features/seasons/SeasonToolbar";
 import { fetchLeaderboards } from "../lib/api/read";
 import { FTL_LEADERBOARD_MIN_ROUNDS } from "../lib/api/leaderboardFilter";
-import { formatMoneyCents, formatPoints } from "../lib/format";
+import { formatAveragePoints, formatMoneyCents, formatPoints } from "../lib/format";
 import type {
   FamilyLeaderboardRow,
   PlayerLeaderboardRow,
@@ -26,6 +26,7 @@ const SHOW_MONEY_STORAGE_KEY = "mulberry.leaderboards.show-money";
 type SortColumn =
   | "displayName"
   | "totalPoints"
+  | "avgPointsPerRound"
   | "totalMoneyCents"
   | "roundsWonPct";
 type SortDir = "asc" | "desc";
@@ -263,6 +264,11 @@ export function LeaderboardsPage() {
         case "totalPoints":
           cmp = a.totalPoints - b.totalPoints;
           break;
+        case "avgPointsPerRound":
+          cmp =
+            (a.avgPointsPerRound ?? -Infinity) -
+              (b.avgPointsPerRound ?? -Infinity) || 0;
+          break;
         case "totalMoneyCents":
           cmp = a.totalMoneyCents - b.totalMoneyCents;
           break;
@@ -435,6 +441,16 @@ export function LeaderboardsPage() {
                   onSort={handlePlayerSort}
                   className="numeric"
                 />
+                {isFtlLeaderboard ? (
+                  <SortableTh
+                    label={copy.leaderboards.avgPerRound}
+                    column="avgPointsPerRound"
+                    sortColumn={playerSort.column}
+                    sortDir={playerSort.dir}
+                    onSort={handlePlayerSort}
+                    className="numeric"
+                  />
+                ) : null}
                 {showMoney ? (
                   <SortableTh
                     label="$"
@@ -469,6 +485,21 @@ export function LeaderboardsPage() {
                         {formatPoints(row.totalPoints)}
                       </span>
                     </td>
+                    {isFtlLeaderboard ? (
+                      <td className="numeric">
+                        {row.avgPointsPerRound === null ? (
+                          "—"
+                        ) : (
+                          <span
+                            className={scoreClassForSignedValue(
+                              row.avgPointsPerRound,
+                            )}
+                          >
+                            {formatAveragePoints(row.avgPointsPerRound)}
+                          </span>
+                        )}
+                      </td>
+                    ) : null}
                     {showMoney ? (
                       <td className="numeric">
                         {formatMoneyCents(row.totalMoneyCents)}
@@ -483,6 +514,9 @@ export function LeaderboardsPage() {
             </tbody>
           </table>
         </div>
+        {isFtlLeaderboard && playerRows.length > 0 ? (
+          <p className="muted">{copy.leaderboards.avgPerRoundNote}</p>
+        ) : null}
       </article>
 
       <article className="card stack-sm">

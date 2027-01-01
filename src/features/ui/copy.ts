@@ -94,6 +94,9 @@ export const copy = {
     title: "Standings",
     showMoney: "Show money",
     winRate: "Win rate",
+    avgPerRound: "Avg/rnd",
+    avgPerRoundNote:
+      "Avg/rnd is points per round. Bigger rounds count for more, but less than in full, so one huge hand doesn't decide it.",
     loading: "Loading standings…",
     familiesEyebrow: "Families",
     familiesEmpty:

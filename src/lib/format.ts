@@ -18,6 +18,14 @@ export function formatMoneyCents(amountCents: number) {
   }).format(amountCents / 100);
 }
 
+/** Average points per round, always with two decimals. */
+export function formatAveragePoints(value: number) {
+  return new Intl.NumberFormat(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.round(value * 100) / 100 || 0);
+}
+
 export function formatPoints(value: number) {
   if (Math.abs(value) > 100) {
     return new Intl.NumberFormat(undefined, {
