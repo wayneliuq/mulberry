@@ -49,3 +49,15 @@ export function aggregatePlayerRoundCounts(
   }
   return counts;
 }
+
+/**
+ * Keep only players with a round in a $ game, so "Show money" does not list
+ * people at $0.00 who never played for money. When nobody has one, everyone
+ * stays listed. Returns a new array; does not mutate the input.
+ */
+export function keepMoneyPlayers<T extends { playedMoneyRound: boolean }>(
+  players: T[],
+): T[] {
+  const moneyPlayers = players.filter((player) => player.playedMoneyRound);
+  return moneyPlayers.length > 0 ? moneyPlayers : [...players];
+}

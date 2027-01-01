@@ -119,6 +119,8 @@ export type PlayerLeaderboardRow = {
   roundsLost: number;
   gamesWon: number;
   gamesLost: number;
+  /** Has a counted round in a game with a $ value per point, settled or not. */
+  playedMoneyRound: boolean;
 };
 
 export type FamilyLeaderboardRow = {

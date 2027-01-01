@@ -73,6 +73,7 @@ migration or rollover.
 
 - The leaderboard opens on the current season, with a picker for past years.
 - There is no minimum-rounds filter: most players have only a few rounds a year.
+- "Show money" hides players with no $ round, as for Fight the Landlord.
 - CLI: `leaderboard --type holdem [--season YEAR]`, `season --type holdem`.
 
 ---

@@ -223,6 +223,10 @@ Jan 1 2026 00:00 up to (not including) Jan 1 2027 00:00 local time.
   use each game's rounds within the season. As for basketball, money
   settlements count for every game with a round in the season, so a game that
   runs across midnight on Dec 31 brings its settlement into both years.
+- With "Show money" on, the FTL and Texas Hold'em player tables list only
+  players with a round in a game that has a $ value per point (settled or not,
+  even if they net $0.00). If nobody has one, everyone is listed. Ranks and the
+  family table do not change.
 - Texas Hold'em uses the same seasons. Werewolves and Dixit leaderboards stay all-time. There is no
   cross-game "All" leaderboard; `/leaderboards` opens on basketball.
 - CLI: `leaderboard --type ftl [--season YEAR]`, `season --type ftl`.
