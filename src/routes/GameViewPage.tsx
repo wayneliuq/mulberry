@@ -34,6 +34,10 @@ import {
   type BasketballTeamLetter,
 } from "../features/basketball/basketballTeams";
 import { useBasketballSeasons } from "../features/basketball/useBasketballSeasons";
+import {
+  setLandlordSelection,
+  tracksLandlordCallerAt,
+} from "../features/ftl/landlordCaller";
 import { FTL_SEE_BOTTOM_CARD_COST } from "../features/game-types/fightTheLandlord";
 import { getGameTypeOption } from "../features/game-types";
 import { buildBasketballScoredRoundEntries } from "../features/game-types/basketballRoundDraft";
@@ -139,6 +143,7 @@ export function GameViewPage() {
     gameMultiplier: 1,
     numBombs: 0,
     selections: {} as Record<number, number>,
+    callerId: null as number | null,
   });
   const [ftlManualMode, setFtlManualMode] = useState(false);
   const [ftlSeeBottomCardMode, setFtlSeeBottomCardMode] = useState(false);
@@ -529,6 +534,7 @@ export function GameViewPage() {
         gameMultiplier: 1,
         numBombs: 0,
         selections: {},
+        callerId: null,
       });
       setWerewolfValues({
         playerTeams: {},
@@ -742,6 +748,10 @@ export function GameViewPage() {
     );
   }
 
+  // Read on every render, so a page left open over New Year picks up the
+  // 2027 season as soon as the form is touched.
+  const tracksLandlordCaller = tracksLandlordCallerAt();
+
   const MANUAL_INPUT_HELPER =
     "0 = auto-split among players at 0; enter a non-zero value to fix that player's delta.";
 
@@ -801,6 +811,9 @@ export function GameViewPage() {
         numBombs: landlordValues.numBombs,
         gameMultiplier: landlordValues.gameMultiplier,
         selections: landlordValues.selections,
+        landlordCallerId: tracksLandlordCaller
+          ? landlordValues.callerId
+          : undefined,
       }),
     );
   }
@@ -1891,13 +1904,20 @@ export function GameViewPage() {
                   </label>
                   <div className="stack-sm">
                     <span>Landlord side (selections per player)</span>
+                    {tracksLandlordCaller ? (
+                      <p className="muted">
+                        Tick the one player who called Landlord. The first
+                        player you add is ticked for you; the others are
+                        Landlord Friends.
+                      </p>
+                    ) : null}
                     <PlayerSortButtons
                       sortMode={unlockedSort}
                       onSortChange={setUnlockedSort}
                     />
                     <div className="player-list-two-col">
                       {sortedUnlockedPlayers.map((player) => (
-                        <label key={player.playerId} className="stack-xs">
+                        <div key={player.playerId} className="stack-xs">
                           <span>{player.displayName}</span>
                           <div className="inline-actions point-input-row">
                             <button
@@ -1909,13 +1929,7 @@ export function GameViewPage() {
                                   const current =
                                     c.selections[player.playerId] ?? 0;
                                   const next = Math.max(0, current - 1);
-                                  return {
-                                    ...c,
-                                    selections: {
-                                      ...c.selections,
-                                      [player.playerId]: next,
-                                    },
-                                  };
+                                  return setLandlordSelection(c, player.playerId, next);
                                 })
                               }
                             >
@@ -1925,6 +1939,7 @@ export function GameViewPage() {
                               type="number"
                               min="0"
                               max="9"
+                              aria-label={`Landlord side selections for ${player.displayName}`}
                               value={landlordValues.selections[player.playerId] ?? 0}
                               onChange={(e) =>
                                 setLandlordValues((c) => {
@@ -1932,13 +1947,7 @@ export function GameViewPage() {
                                   const next = Number.isNaN(raw)
                                     ? 0
                                     : Math.min(9, Math.max(0, raw));
-                                  return {
-                                    ...c,
-                                    selections: {
-                                      ...c.selections,
-                                      [player.playerId]: next,
-                                    },
-                                  };
+                                  return setLandlordSelection(c, player.playerId, next);
                                 })
                               }
                               className="input-landlord-count"
@@ -1952,20 +1961,37 @@ export function GameViewPage() {
                                   const current =
                                     c.selections[player.playerId] ?? 0;
                                   const next = Math.min(9, current + 1);
-                                  return {
-                                    ...c,
-                                    selections: {
-                                      ...c.selections,
-                                      [player.playerId]: next,
-                                    },
-                                  };
+                                  return setLandlordSelection(c, player.playerId, next);
                                 })
                               }
                             >
                               +
                             </button>
                           </div>
-                        </label>
+                          {tracksLandlordCaller ? (
+                            <label className="checkbox-item">
+                              <input
+                                type="checkbox"
+                                aria-label={`${player.displayName} called Landlord`}
+                                checked={
+                                  landlordValues.callerId === player.playerId
+                                }
+                                disabled={
+                                  (landlordValues.selections[player.playerId] ??
+                                    0) < 1
+                                }
+                                onChange={(event) => {
+                                  const { checked } = event.target;
+                                  setLandlordValues((c) => ({
+                                    ...c,
+                                    callerId: checked ? player.playerId : null,
+                                  }));
+                                }}
+                              />
+                              <span>Landlord</span>
+                            </label>
+                          ) : null}
+                        </div>
                       ))}
                     </div>
                   </div>

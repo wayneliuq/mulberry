@@ -1308,6 +1308,9 @@ export async function fetchFtlDashboardData(
         numBombs: (meta.numBombs as number) ?? 0,
         gameMultiplier: (meta.gameMultiplier as number) ?? 1,
         outcome: meta.outcome as "won" | "lost",
+        ...(typeof meta.landlordCallerId === "number"
+          ? { landlordCallerId: meta.landlordCallerId }
+          : {}),
       };
     });
 

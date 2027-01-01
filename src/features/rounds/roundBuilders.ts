@@ -215,7 +215,9 @@ export function buildDixitRound({
 
 /**
  * Fight the Landlord. `selections` counts how many landlord-side picks each
- * player holds (a player can hold more than one).
+ * player holds (a player can hold more than one). `landlordCallerId` is the one
+ * player who called Landlord: leave it out for seasons that don't record it;
+ * `null` means it should have been picked and wasn't.
  */
 export function buildFightTheLandlordRound({
   players,
@@ -225,6 +227,7 @@ export function buildFightTheLandlordRound({
   numBombs,
   gameMultiplier,
   selections,
+  landlordCallerId,
 }: {
   players: RoundPlayer[];
   ghostPlayerIds: Set<number>;
@@ -233,6 +236,7 @@ export function buildFightTheLandlordRound({
   numBombs: number;
   gameMultiplier: number;
   selections: Record<number, number>;
+  landlordCallerId?: number | null;
 }): RoundPayload {
   const scoringPlayers = players.filter(
     (player) => !ghostPlayerIds.has(player.playerId),
@@ -247,6 +251,18 @@ export function buildFightTheLandlordRound({
 
   if (landlordSideSelections.length === 0) {
     throw new RoundBuildError("Select at least one landlord-side selection.");
+  }
+  // Checked against the raw picks, not `landlordSideSelections`: a ghost can
+  // call Landlord even though it scores nothing.
+  if (
+    landlordCallerId !== undefined &&
+    (landlordCallerId === null ||
+      !players.some((player) => player.playerId === landlordCallerId) ||
+      (selections[landlordCallerId] ?? 0) < 1)
+  ) {
+    throw new RoundBuildError(
+      "Tick the one player on the landlord side who called Landlord.",
+    );
   }
 
   const result = calculateFightTheLandlordRound({
@@ -283,6 +299,7 @@ export function buildFightTheLandlordRound({
       landlordSideSelections: landlordSideSelections.map((id) => Number(id)),
       numBombs,
       gameMultiplier,
+      ...(landlordCallerId != null ? { landlordCallerId } : {}),
     },
   };
 }

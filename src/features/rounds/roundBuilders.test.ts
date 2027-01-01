@@ -102,6 +102,30 @@ describe("round builders", () => {
     expect(total(payload)).toBe(0);
   });
 
+  it("fight the landlord records the one caller, who must be on the landlord side", () => {
+    const build = (landlordCallerId?: number | null, ghosts = noGhosts) =>
+      buildFightTheLandlordRound({
+        players,
+        ghostPlayerIds: ghosts,
+        pointBasis: 1,
+        outcome: "won",
+        numBombs: 0,
+        gameMultiplier: 1,
+        selections: { 1: 1, 2: 1 },
+        landlordCallerId,
+      });
+    expect(build(2).metadata.landlordCallerId).toBe(2);
+    expect(build(2).entries).toEqual(build().entries);
+    expect(build().metadata).not.toHaveProperty("landlordCallerId");
+    expect(() => build(null)).toThrow(/called Landlord/);
+    expect(() => build(3)).toThrow(/called Landlord/);
+    // A ghost scores nothing but can still be the one who called.
+    expect(build(2, new Set([2])).metadata).toMatchObject({
+      landlordSideSelections: [1],
+      landlordCallerId: 2,
+    });
+  });
+
   it("see bottom card charges the user and pays the rest", () => {
     const payload = buildFtlSeeBottomCardRound({
       players: players.slice(0, 3),

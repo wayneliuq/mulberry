@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { BasketballSeasonToolbar } from "../features/basketball/BasketballSeasonToolbar";
 import { useBasketballSeasons } from "../features/basketball/useBasketballSeasons";
+import { ftlSeasonTracksLandlordCaller } from "../features/ftl/landlordCaller";
 import { useFtlSeasons } from "../features/ftl/useFtlSeasons";
 import { SeasonToolbar } from "../features/seasons/SeasonToolbar";
 import { nbaCompStorageKeyForSeason } from "../features/basketball/seasons";
@@ -85,13 +86,18 @@ function FtlDashboardView() {
 
   const ftlSectionOrder = useMemo(
     () => [
+      // Seasons before 2027 have no record of who called Landlord.
+      ...(selectedSeasonId !== null &&
+      ftlSeasonTracksLandlordCaller(selectedSeasonId)
+        ? ["landlordCallerWinRate", "landlordCallRate"]
+        : []),
       "landlordWinRate",
       "landlordFrequency",
       "allianceWinRate",
       "biggestPots",
       "winStreaks",
     ],
-    [],
+    [selectedSeasonId],
   );
 
   const ftlSectionsById = useMemo(
@@ -214,7 +220,7 @@ function FtlDashboardView() {
         const overallChip =
           id === "landlordWinRate" ? (
             <div className="dashboard-highlight-item" style={{ marginBottom: "1rem" }}>
-              <p className="dashboard-highlight-label">Overall Landlord Win Rate</p>
+              <p className="dashboard-highlight-label">Overall Landlord Side Win Rate</p>
               <p className="dashboard-highlight-value">{ftlMetrics!.overallWinRate.rate}%</p>
               <p className="dashboard-highlight-detail">
                 {ftlMetrics!.overallWinRate.wins}W / {ftlMetrics!.overallWinRate.losses}L in {ftlMetrics!.overallWinRate.total} rounds

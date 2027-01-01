@@ -188,6 +188,24 @@ A player can pay **3 points** to look at the bottom cards. In the New round dial
 - The points count toward totals and money, but the round is **not a round win or loss** for anyone, and it is left out of the FTL dashboard.
 - Rounds saved before this existed are recognised by shape (`isFtlSeeBottomCardRound`): a Fight the Landlord round where exactly one player lost points and that player lost exactly 3. They are excluded from win/loss in the same way.
 
+## Landlord and Landlord Friends
+
+From the 2027 season on, each structured round records the one player who
+called Landlord. That player is the **Landlord**; everyone else on the landlord
+side is a **Landlord Friend**. This does not change scoring.
+
+- In the round form each player has a **Landlord** checkbox, enabled once they
+  are on the landlord side. The first player added is ticked automatically and
+  ticking someone else moves the tick. A round cannot be saved without one.
+- Stored as `metadata.landlordCallerId`. A ghost can be the caller, in which
+  case it is not in `landlordSideSelections` (ghosts score nothing).
+- Dashboard, 2027 season on: **Landlord Win Rate** (rounds won ÷ rounds called)
+  and **Landlord Call Rate** (rounds called ÷ rounds played), counting only
+  rounds with a recorded caller and with no minimum number of rounds. The
+  "Landlord Side" sections still cover the Landlord and friends together.
+- Manual-input rounds and rounds before 2027 have no caller.
+- Code: `src/features/ftl/landlordCaller.ts`. CLI: `round add --caller`.
+
 ## Seasons
 
 Fight the Landlord runs in calendar-year seasons in America/Los_Angeles (the
