@@ -23,6 +23,11 @@ basketball. Deployed to GitHub Pages at `/mulberry/`.
   `src/features/game-types/`, and the payload for each round mode (entries,
   summary text, metadata) is built by the pure functions in
   `src/features/rounds/roundBuilders.ts`. The server validates and persists.
+- **Edits show before the server confirms them** (`src/lib/optimistic/`), and
+  the last loaded data is kept on the device (`src/lib/savedQueries.ts`). Use
+  `useOptimisticWrite` for new writes. Leaderboard math exists twice, in SQL
+  (`leaderboard_stats`) and in `src/lib/api/leaderboardStats.ts`: change both.
+  See `docs/performance.md`.
 - Basketball team balancing and OpenSkill scoring replay the active season's
   history (`src/features/game-types/basketball.ts`, `docs/game-type-basketball.md`).
 - Historical integrity, locking and settlement rules: `docs/rules.md`.

@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAdminSession } from "../admin/AdminSessionContext";
+import { FailedEditsBanner } from "../ui/FailedEditsBanner";
 import { IconGlyph } from "../ui/IconGlyph";
 import { copy, pageTitleForPath, pageTitleLabel } from "../ui/copy";
 
@@ -43,6 +44,7 @@ export function AppLayout() {
       </header>
 
       <main className="page-shell page-shell--with-bottom-nav">
+        <FailedEditsBanner />
         <Outlet />
       </main>
 

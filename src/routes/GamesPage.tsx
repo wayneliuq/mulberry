@@ -20,7 +20,13 @@ import { IconGlyph } from "../features/ui/IconGlyph";
 import { SectionHeader } from "../features/ui/SectionHeader";
 import { copy } from "../features/ui/copy";
 import { adminWrite } from "../lib/api/admin";
-import { fetchGames } from "../lib/api/read";
+import { fetchGameDetails, fetchGames } from "../lib/api/read";
+import type { GameDetails, GameSummary } from "../lib/api/types";
+import { useWithPendingEdits } from "../lib/optimistic/pendingEdits";
+import {
+  ADMIN_WRITE_SCOPE,
+  useOptimisticWrite,
+} from "../lib/optimistic/useOptimisticWrite";
 import { formatRelativeDate } from "../lib/format";
 
 const GAMES_PAGE_SIZE = 10;
@@ -56,11 +62,15 @@ export function GamesPage() {
     queryFn: fetchGames,
   });
 
+  const loadedGames = useWithPendingEdits<GameSummary[]>(
+    ["games"],
+    gamesQuery.data,
+  );
   const filteredGames = useMemo(() => {
-    const games = gamesQuery.data ?? [];
+    const games = loadedGames ?? [];
     if (selectedGameType === "all") return games;
     return games.filter((g) => g.gameTypeId === selectedGameType);
-  }, [gamesQuery.data, selectedGameType]);
+  }, [loadedGames, selectedGameType]);
 
   const totalPages = Math.max(
     1,
@@ -83,6 +93,7 @@ export function GamesPage() {
   }, [page, safePage]);
 
   const createGameMutation = useMutation({
+    scope: ADMIN_WRITE_SCOPE,
     mutationFn: async () => {
       if (!password) {
         throw new Error("Admin session has expired. Please log in again.");
@@ -90,7 +101,15 @@ export function GamesPage() {
 
       return adminWrite<
         "create_game",
-        { game: { id: string } }
+        {
+          game: {
+            id: string;
+            display_name: string;
+            game_type_id: GameTypeId;
+            point_basis: number;
+            money_per_point_cents: number;
+          };
+        }
       >({
         action: "create_game",
         password,
@@ -109,7 +128,26 @@ export function GamesPage() {
         throw new Error("The game was created, but no id was returned.");
       }
 
-      await queryClient.invalidateQueries({ queryKey: ["games"] });
+      // A new game is empty, so its page needs nothing from the server.
+      const { game } = response;
+      queryClient.setQueryData<GameDetails>(["game", game.id], {
+        id: game.id,
+        displayName: game.display_name,
+        gameTypeId: game.game_type_id,
+        status: "open",
+        pointBasis: game.point_basis,
+        moneyPerPointCents: game.money_per_point_cents,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        endedAt: null,
+        players: [],
+        rounds: [],
+        settlement: null,
+        ...(game.game_type_id === "basketball"
+          ? { basketballTeamPresets: [] }
+          : {}),
+      });
+      void queryClient.invalidateQueries({ queryKey: ["games"] });
       setCreateFormOpen(false);
       setCreateGameValues({
         gameTypeId: "texas-holdem",
@@ -121,8 +159,10 @@ export function GamesPage() {
     },
   });
 
-  const deleteGameMutation = useMutation({
-    mutationFn: async (gameId: string) => {
+  const deleteGameMutation = useOptimisticWrite<GameSummary[], GameSummary>({
+    queryKey: ["games"],
+    label: (game) => `Deleting ${game.displayName}`,
+    write: async (game) => {
       if (!password) {
         throw new Error("Admin session has expired. Please log in again.");
       }
@@ -130,18 +170,25 @@ export function GamesPage() {
       return adminWrite({
         action: "delete_game",
         password,
-        gameId,
+        gameId: game.id,
       });
     },
-    onSuccess: async (_data, gameId) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["games"] }),
-        queryClient.invalidateQueries({ queryKey: ["leaderboards"] }),
-        queryClient.invalidateQueries({ queryKey: ["game", gameId] }),
-        queryClient.invalidateQueries({ queryKey: ["dashboards"] }),
-      ]);
+    apply: (games, deleted) => games.filter((game) => game.id !== deleted.id),
+    onSaved: (_response, game) =>
+      queryClient.removeQueries({ queryKey: ["game", game.id] }),
+    refreshOthers: () => {
+      void queryClient.invalidateQueries({ queryKey: ["leaderboards"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboards"] });
     },
   });
+
+  /** Starts loading on touch, before the tap has finished. */
+  function prefetchGame(gameId: string) {
+    void queryClient.prefetchQuery({
+      queryKey: ["game", gameId],
+      queryFn: () => fetchGameDetails(gameId),
+    });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -364,11 +411,6 @@ export function GamesPage() {
         {gamesQuery.error ? (
           <p className="form-error">{gamesQuery.error.message}</p>
         ) : null}
-        {deleteGameMutation.error ? (
-          <p className="form-error" role="alert">
-            {deleteGameMutation.error.message}
-          </p>
-        ) : null}
         {!gamesQuery.isLoading && filteredGames.length === 0 ? (
           <p className="muted">
             {selectedGameType === "all"
@@ -383,6 +425,7 @@ export function GamesPage() {
               <Link
                 to={`/games/${game.id}`}
                 className="game-row-link"
+                onPointerDown={() => prefetchGame(game.id)}
                 aria-label={`Open ${game.displayName}`}
               >
                 <div className="stack-xs">
@@ -413,7 +456,7 @@ export function GamesPage() {
                   className="icon-button"
                   disabled={!isAdmin}
                   aria-label={`Delete ${game.displayName}`}
-                  onClick={async (e) => {
+                  onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
                     const shouldDelete = window.confirm(
@@ -424,15 +467,7 @@ export function GamesPage() {
                       return;
                     }
 
-                    try {
-                      await deleteGameMutation.mutateAsync(game.id);
-                    } catch (deleteError) {
-                      const message =
-                        deleteError instanceof Error
-                          ? deleteError.message
-                          : "Could not delete this game.";
-                      window.alert(message);
-                    }
+                    deleteGameMutation.mutate(game);
                   }}
                 >
                   <IconGlyph name="trash" />

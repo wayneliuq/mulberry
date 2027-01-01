@@ -7,6 +7,7 @@ import { AdminSessionProvider } from "../features/admin/AdminSessionContext";
 import { adminWrite, verifyAdminPassword } from "../lib/api/admin";
 import { fetchGames } from "../lib/api/read";
 import type { GameSummary } from "../lib/api/types";
+import { FailedEditsBanner } from "../features/ui/FailedEditsBanner";
 import { GamesPage } from "./GamesPage";
 
 vi.mock("../lib/api/read", () => ({
@@ -178,29 +179,42 @@ describe("GamesPage", () => {
     alertSpy.mockRestore();
   });
 
-  it("surfaces delete failures to the user", async () => {
+  it("removes a deleted game at once and brings it back if the delete fails", async () => {
     const user = userEvent.setup();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => undefined);
-    adminWriteMock.mockRejectedValue(new Error("Game not found or could not be deleted."));
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    let rejectDelete: (error: Error) => void = () => undefined;
+    adminWriteMock.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectDelete = reject;
+      }),
+    );
     fetchGamesMock.mockResolvedValue(makeGames(1, "texas-holdem"));
 
     renderGamesPage();
+    render(<FailedEditsBanner />);
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Delete Game 1" })).toBeEnabled();
     });
-
     await user.click(screen.getByRole("button", { name: "Delete Game 1" }));
 
+    // Gone before the server has replied.
     await waitFor(() => {
       expect(
-        screen.getByText("Game not found or could not be deleted."),
-      ).toBeInTheDocument();
+        screen.queryByRole("button", { name: "Delete Game 1" }),
+      ).not.toBeInTheDocument();
     });
-    expect(alertSpy).toHaveBeenCalledWith(
-      "Game not found or could not be deleted.",
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    rejectDelete(new Error("Game not found or could not be deleted."));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not saved: Deleting Game 1. Game not found or could not be deleted.",
     );
-    alertSpy.mockRestore();
+    expect(screen.getByRole("button", { name: "Delete Game 1" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    confirmSpy.mockRestore();
   });
 });
