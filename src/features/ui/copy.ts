@@ -96,7 +96,7 @@ export const copy = {
     winRate: "Win rate",
     avgPerRound: "Avg/rnd",
     avgPerRoundNote:
-      "Avg/rnd is points per round. Bigger rounds count for more, but less than in full, so one huge hand doesn't decide it.",
+      "Avg/rnd is average points per round, not counting See Bottom Card payments.",
     loading: "Loading standings…",
     familiesEyebrow: "Families",
     familiesEmpty:
