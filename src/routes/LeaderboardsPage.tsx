@@ -422,7 +422,11 @@ export function LeaderboardsPage() {
         {!leaderboardsQuery.isLoading &&
         !leaderboardsQuery.error &&
         playerRows.length === 0 ? (
-          <p className="muted">{copy.leaderboards.emptyPlayers}</p>
+          <p className="muted">
+            {isFtlLeaderboard
+              ? copy.leaderboards.emptyFtlPlayers(FTL_LEADERBOARD_MIN_ROUNDS)
+              : copy.leaderboards.emptyPlayers}
+          </p>
         ) : null}
 
         <div className="standings-table-container">

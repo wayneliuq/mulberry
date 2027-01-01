@@ -10,9 +10,9 @@ export const LEADERBOARD_MIN_ROUNDS = 10;
 /**
  * Minimum rounds (won + lost) for a player to appear in the Fight the Landlord
  * player leaderboard. See Bottom Card rounds are neither won nor lost, so they
- * do not count toward it.
+ * do not count toward it. Averages over fewer rounds than this swing widely.
  */
-export const FTL_LEADERBOARD_MIN_ROUNDS = 5;
+export const FTL_LEADERBOARD_MIN_ROUNDS = 15;
 
 /**
  * Drop player rows that have not exceeded the leaderboard min-rounds threshold.

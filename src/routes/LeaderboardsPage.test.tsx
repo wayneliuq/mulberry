@@ -210,6 +210,15 @@ describe("LeaderboardsPage", () => {
     expect(names()).toEqual(["Bravo", "Charlie", "Alpha", "Delta"]);
   });
 
+  it("explains the minimum rounds when no Fight the Landlord player has enough", async () => {
+    fetchLeaderboardsMock.mockResolvedValue({ players: [], families: [] });
+    renderLeaderboards("/leaderboards/fight-the-landlord");
+
+    expect(
+      await screen.findByText(/more than 15 rounds this season yet/i),
+    ).toBeInTheDocument();
+  });
+
   it("has no Avg/rnd column for other games", async () => {
     renderLeaderboards("/leaderboards/texas-holdem");
 
@@ -458,7 +467,7 @@ describe("LeaderboardsPage", () => {
         expect.objectContaining({
           calendarSeasonId: 2026,
           applyMinRoundsFilter: true,
-          minRounds: 5,
+          minRounds: 15,
         }),
       );
     });

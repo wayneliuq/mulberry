@@ -94,13 +94,13 @@ describe("aggregatePlayerRoundCounts", () => {
 });
 
 describe("FTL leaderboard threshold", () => {
-  it("keeps only players with more than 5 rounds", () => {
+  it("keeps only players with more than 15 rounds", () => {
     const players = [
-      { id: 1, roundsWon: 3, roundsLost: 3 }, // 6 → kept
-      { id: 2, roundsWon: 2, roundsLost: 3 }, // 5 → dropped
+      { id: 1, roundsWon: 9, roundsLost: 7 }, // 16 → kept
+      { id: 2, roundsWon: 8, roundsLost: 7 }, // 15 → dropped
       { id: 3, roundsWon: 0, roundsLost: 1 }, // 1 → dropped
     ];
-    expect(FTL_LEADERBOARD_MIN_ROUNDS).toBe(5);
+    expect(FTL_LEADERBOARD_MIN_ROUNDS).toBe(15);
     expect(
       applyLeaderboardMinRoundsFilter(players, FTL_LEADERBOARD_MIN_ROUNDS).map(
         (p) => p.id,
