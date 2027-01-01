@@ -10,11 +10,11 @@ import { RoundWinRateCell } from "../features/ui/RoundWinRateCell";
 import { SectionHeader } from "../features/ui/SectionHeader";
 import { BasketballSeasonToolbar } from "../features/basketball/BasketballSeasonToolbar";
 import { useBasketballSeasons } from "../features/basketball/useBasketballSeasons";
+import { leaderboardQuery } from "../features/leaderboards/leaderboardQuery";
 import { useFtlSeasons } from "../features/ftl/useFtlSeasons";
 import { useHoldemSeasons } from "../features/texas-holdem/useHoldemSeasons";
 import { SeasonToolbar } from "../features/seasons/SeasonToolbar";
 import { keepMoneyPlayers } from "../lib/api/leaderboardFilter";
-import { fetchLeaderboards } from "../lib/api/read";
 import { FTL_LEADERBOARD_MIN_ROUNDS } from "../lib/api/leaderboardFilter";
 import { formatAveragePoints, formatMoneyCents, formatPoints } from "../lib/format";
 import type {
@@ -195,41 +195,17 @@ export function LeaderboardsPage() {
       ? holdemSeasons
       : null;
   const calendarSeasonId = calendarSeasons?.selectedSeasonId ?? null;
-  // Hold'em has too few rounds a year for a minimum, so everyone is listed.
-  const applyMinRoundsFilter =
-    (isBasketballLeaderboard && selectedSeasonId != null) || isFtlLeaderboard;
 
-  const leaderboardsQuery = useQuery({
-    queryKey: [
-      "leaderboards",
+  const leaderboardsQuery = useQuery(
+    leaderboardQuery(
       selectedGameType,
-      calendarSeasons ? calendarSeasonId : selectedSeasonId,
-      applyMinRoundsFilter,
-    ],
-    queryFn: () =>
-      fetchLeaderboards(
-        selectedGameType,
-        isBasketballLeaderboard && selectedSeasonId != null
-          ? {
-              basketballSeasonId: selectedSeasonId,
-              applyMinRoundsFilter,
-            }
-          : calendarSeasons
-            ? {
-                ...(calendarSeasonId != null ? { calendarSeasonId } : {}),
-                applyMinRoundsFilter,
-                ...(isFtlLeaderboard
-                  ? { minRounds: FTL_LEADERBOARD_MIN_ROUNDS }
-                  : {}),
-              }
-            : undefined,
-      ),
-    enabled: isBasketballLeaderboard
-      ? selectedSeasonId !== null
-      : calendarSeasons
-        ? calendarSeasonId !== null
-        : true,
-  });
+      calendarSeasons
+        ? calendarSeasonId
+        : isBasketballLeaderboard
+          ? selectedSeasonId
+          : null,
+    ),
+  );
   const rawPlayerRows = leaderboardsQuery.data?.players ?? [];
   const rawFamilyRows = leaderboardsQuery.data?.families ?? [];
 

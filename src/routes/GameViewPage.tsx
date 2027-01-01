@@ -69,7 +69,36 @@ import {
   priorBasketballMatchesFromSeasonHistory,
 } from "../features/game-types/basketball";
 import { AddPlayersDrawer } from "../features/players/AddPlayersDrawer";
-import { addGhostPlayersToGame } from "../features/players/ghostPlayers";
+import {
+  addGhostPlayersToGame,
+  nextGhostNames,
+} from "../features/players/ghostPlayers";
+import {
+  createPendingId,
+  gameWithLineup,
+  gameWithoutPlayer,
+  gameWithoutRound,
+  gameWithPlayerLock,
+  gameWithPlayers,
+  gameWithRound,
+  isPendingId,
+} from "../features/games/optimisticGame";
+import { prefetchLeaderboards } from "../features/leaderboards/leaderboardQuery";
+import {
+  createTempPlayerId,
+  resolvePlayerId,
+  setRealPlayerId,
+  useHasPendingEdits,
+  useWithPendingEdits,
+} from "../lib/optimistic/pendingEdits";
+import {
+  ADMIN_WRITE_SCOPE,
+  useOptimisticWrite,
+} from "../lib/optimistic/useOptimisticWrite";
+import {
+  playersWithNewPlayer,
+  playersWithSavedPlayer,
+} from "../features/players/optimisticPlayers";
 import {
   PlayerSortButtons,
   type PlayerSortMode,
@@ -83,11 +112,15 @@ import { SectionHeader } from "../features/ui/SectionHeader";
 import { ExportScoresButton } from "../features/export/ExportScoresButton";
 import { warmAdminWrite } from "../lib/api/warmup";
 import { adminWrite } from "../lib/api/admin";
-import type { AdminWriteAction, BasketballTeamPreset } from "../lib/api/types";
+import type {
+  AdminWriteAction,
+  BasketballTeamPreset,
+  GameDetails,
+  PlayerSummary,
+} from "../lib/api/types";
 import {
   fetchBasketballRoundHistory,
   fetchPlayerRoundCountsByGameType,
-  syncBasketballSeasonActive,
   fetchGameDetails,
   fetchPlayers,
 } from "../lib/api/read";
@@ -99,6 +132,11 @@ function sumPointTotals(values: number[]) {
 
 export function GameViewPage() {
   const { gameId = "" } = useParams();
+  // Keyed, so a save still on its way never picks up another game's id.
+  return <GameView key={gameId} gameId={gameId} />;
+}
+
+function GameView({ gameId }: { gameId: string }) {
   const queryClient = useQueryClient();
   const { isAdmin, password } = useAdminSession();
   const [showAddPlayers, setShowAddPlayers] = useState(false);
@@ -206,6 +244,14 @@ export function GameViewPage() {
     queryKey: ["players"],
     queryFn: fetchPlayers,
   });
+  const gameQueryKey = ["game", gameId];
+  /** What the server has, plus edits it has not confirmed yet. */
+  const game = useWithPendingEdits<GameDetails>(gameQueryKey, gameQuery.data);
+  const hasUnsavedGameEdits = useHasPendingEdits(gameQueryKey);
+  const loadedPlayers = useWithPendingEdits<PlayerSummary[]>(
+    ["players"],
+    playersQuery.data,
+  );
   const isBasketballGame = gameQuery.data?.gameTypeId === "basketball";
   const {
     seasons,
@@ -222,16 +268,31 @@ export function GameViewPage() {
     enabled: isBasketballGame && selectedSeasonId !== null,
   });
 
-  const game = gameQuery.data;
-  const allPlayers = playersQuery.data ?? [];
+  const allPlayers = loadedPlayers ?? [];
+  /**
+   * Scored basketball rounds are computed from the season's earlier rounds, so
+   * the next one has to wait until the last one is saved and loaded back.
+   */
+  const isBasketballHistorySettling =
+    isBasketballGame &&
+    (hasUnsavedGameEdits ||
+      seasonsQuery.isFetching ||
+      basketballHistoryQuery.isFetching);
   const ghostPlayerIds = useMemo(
     () =>
       new Set(
-        allPlayers
+        [
+          ...allPlayers,
+          // A ghost just added here may not be in the player list yet.
+          ...(game?.players ?? []).map((player) => ({
+            id: player.playerId,
+            isScoreNeutralHidden: player.isScoreNeutralHidden,
+          })),
+        ]
           .filter((player) => player.isScoreNeutralHidden)
           .map((player) => player.id),
       ),
-    [allPlayers],
+    [allPlayers, game?.players],
   );
   const currentGamePlayerIds = new Set(game?.players.map((player) => player.playerId) ?? []);
 
@@ -365,37 +426,35 @@ export function GameViewPage() {
   const basketballDisplayEntries = basketballDraft?.entries ?? null;
 
   /**
-   * Marks everything a write can touch as stale. A save is shown as finished
-   * once this game and the basketball season history (which scores the next
-   * round) are fresh; the rest (player list, round counts, other pages) keeps
-   * refreshing in the background so the save does not wait on it.
-   * `awaitPlayers` also waits for the player list (for a newly created
-   * player, which the add-players list must show when the save finishes).
+   * Marks everything else a write can touch as stale and reloads what is on
+   * screen in the background. The edited game itself is reloaded by
+   * `useOptimisticWrite`.
    */
-  const invalidateGameData = async (
-    { awaitPlayers = false }: { awaitPlayers?: boolean } = {},
-  ) => {
-    const playersRefresh = queryClient.invalidateQueries({
-      queryKey: ["players"],
-    });
+  const refreshOtherData = () => {
     const background = [
       queryClient.invalidateQueries({ queryKey: ["games"] }),
+      queryClient.invalidateQueries({ queryKey: ["players"] }),
       queryClient.invalidateQueries({ queryKey: ["basketball-seasons"] }),
-      playersRefresh,
-      queryClient.invalidateQueries({ queryKey: ["leaderboards"] }),
+      queryClient.invalidateQueries({ queryKey: ["basketball-round-history"] }),
+      queryClient
+        .invalidateQueries({ queryKey: ["leaderboards"] })
+        // Ready before the leaderboard is opened.
+        .then(() => prefetchLeaderboards(queryClient)),
       queryClient.invalidateQueries({ queryKey: ["dashboards"] }),
       queryClient.invalidateQueries({ queryKey: ["player-round-counts"] }),
-      syncBasketballSeasonActive(),
     ];
     for (const task of background) {
       void task.catch(() => undefined);
     }
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["game", gameId] }),
-      queryClient.invalidateQueries({ queryKey: ["basketball-round-history"] }),
-      ...(awaitPlayers ? [playersRefresh] : []),
-    ]);
   };
+
+  /** After writes that are not shown ahead of the server (settlements). */
+  const invalidateGameData = async () => {
+    refreshOtherData();
+    await queryClient.invalidateQueries({ queryKey: gameQueryKey });
+  };
+
+  const inThisGame = game ? ` in ${game.displayName}` : "";
 
   const requireAdminPassword = () => {
     if (!password) {
@@ -405,37 +464,67 @@ export function GameViewPage() {
     return password;
   };
 
-  const createPlayerMutation = useMutation({
-    mutationFn: async () =>
+  const createPlayerMutation = useOptimisticWrite<
+    PlayerSummary[],
+    { tempId: number; displayName: string; familyName: string },
+    { player?: { id: number; display_name: string; family_id: string | null } }
+  >({
+    queryKey: ["players"],
+    label: ({ displayName }) => `New player ${displayName}`,
+    write: ({ displayName, familyName }) =>
       adminWrite({
         action: "create_player",
         password: requireAdminPassword(),
-        displayName: createPlayerValues.displayName,
-        familyName: createPlayerValues.familyName || null,
+        displayName,
+        familyName: familyName || null,
       }),
-    onSuccess: async () => {
-      setCreatePlayerValues({ displayName: "", familyName: "" });
-      await invalidateGameData({ awaitPlayers: true });
+    apply: playersWithNewPlayer,
+    applySaved: playersWithSavedPlayer,
+    onShown: () => setCreatePlayerValues({ displayName: "", familyName: "" }),
+    onSaved: ({ player }, { tempId }) => {
+      if (player) {
+        setRealPlayerId(tempId, player.id);
+      }
     },
+    onFailed: (_error, { tempId, displayName, familyName }) => {
+      setSelectedPlayerIds((current) => current.filter((id) => id !== tempId));
+      setCreatePlayerValues({ displayName, familyName });
+    },
+    refreshOthers: refreshOtherData,
   });
 
-  const addPlayersMutation = useMutation({
-    mutationFn: async () =>
-      adminWrite({
+  const addPlayersMutation = useOptimisticWrite<GameDetails, PlayerSummary[]>({
+    queryKey: gameQueryKey,
+    label: (added) =>
+      `Adding ${added.map((player) => player.displayName).join(", ")}${inThisGame}`,
+    write: (added) => {
+      const playerIds = added.map((player) => resolvePlayerId(player.id));
+      if (playerIds.some((id) => id < 0)) {
+        throw new Error("A player you just created could not be saved");
+      }
+      return adminWrite({
         action: "add_players_to_game",
         password: requireAdminPassword(),
         gameId,
-        playerIds: selectedPlayerIds,
-      }),
-    onSuccess: async () => {
+        playerIds,
+      });
+    },
+    apply: gameWithPlayers,
+    onShown: () => {
       setSelectedPlayerIds([]);
       setShowAddPlayers(false);
-      await invalidateGameData();
     },
+    refreshOthers: refreshOtherData,
   });
 
-  const addGhostMutation = useMutation({
-    mutationFn: async () => {
+  const addGhostMutation = useOptimisticWrite<
+    GameDetails,
+    { tempId: number; displayName: string; existingPlayerNames: string[] },
+    Array<{ id: number; displayName: string }>
+  >({
+    queryKey: gameQueryKey,
+    label: ({ displayName }) => `Adding ${displayName}${inThisGame}`,
+    write: ({ existingPlayerNames }) => {
       const adminPassword = requireAdminPassword();
       return addGhostPlayersToGame({
         write: (action, payload) =>
@@ -446,41 +535,67 @@ export function GameViewPage() {
           }),
         gameId,
         count: 1,
-        existingPlayerNames: allPlayers.map((player) => player.displayName),
+        existingPlayerNames,
       });
     },
-    onSuccess: async () => {
-      await invalidateGameData({ awaitPlayers: true });
+    apply: (current, { tempId, displayName }) =>
+      gameWithPlayers(current, [
+        { id: tempId, displayName, familyId: null, isScoreNeutralHidden: true },
+      ]),
+    onSaved: ([ghost], { tempId }) => {
+      if (ghost) {
+        setRealPlayerId(tempId, ghost.id);
+      }
     },
+    refreshOthers: refreshOtherData,
   });
 
-  const updateSettingsMutation = useMutation({
-    mutationFn: async () =>
+  function addGhost() {
+    const existingPlayerNames = [
+      ...allPlayers.map((player) => player.displayName),
+      ...(game?.players ?? []).map((player) => player.displayName),
+    ];
+    addGhostMutation.mutate({
+      tempId: createTempPlayerId(),
+      displayName: nextGhostNames(existingPlayerNames, 1)[0]!,
+      existingPlayerNames,
+    });
+  }
+
+  const updateSettingsMutation = useOptimisticWrite<
+    GameDetails,
+    { displayName: string; pointBasis: number; moneyPerPointCents: number }
+  >({
+    queryKey: gameQueryKey,
+    label: () => `Game settings${inThisGame}`,
+    write: (settings) =>
       adminWrite({
         action: "update_game_settings",
         password: requireAdminPassword(),
         gameId,
-        displayName: settingsValues.displayName,
-        pointBasis:
-          game?.gameTypeId === "dixit" || game?.gameTypeId === "basketball"
-            ? 1
-            : Number(settingsValues.pointBasis),
-        moneyPerPointCents: Number(settingsValues.moneyPerPointCents),
+        ...settings,
       }),
-    onSuccess: async () => {
-      setShowGameSettings(false);
-      await invalidateGameData();
+    apply: (current, settings) => ({ ...current, ...settings }),
+    onShown: () => setShowGameSettings(false),
+    onFailed: (_error, settings) => {
+      setSettingsValues({
+        displayName: settings.displayName,
+        pointBasis: String(settings.pointBasis),
+        moneyPerPointCents: String(settings.moneyPerPointCents),
+      });
+      setShowGameSettings(true);
     },
+    refreshOthers: refreshOtherData,
   });
 
-  const togglePlayerLockMutation = useMutation({
-    mutationFn: async ({
-      gamePlayerId,
-      isLocked,
-    }: {
-      gamePlayerId: string;
-      isLocked: boolean;
-    }) =>
+  const togglePlayerLockMutation = useOptimisticWrite<
+    GameDetails,
+    { gamePlayerId: string; isLocked: boolean; displayName: string }
+  >({
+    queryKey: gameQueryKey,
+    label: ({ isLocked, displayName }) =>
+      `${isLocked ? "Locking" : "Unlocking"} ${displayName}${inThisGame}`,
+    write: ({ gamePlayerId, isLocked }) =>
       adminWrite({
         action: "toggle_game_player_lock",
         password: requireAdminPassword(),
@@ -488,103 +603,151 @@ export function GameViewPage() {
         gamePlayerId,
         isLocked,
       }),
-    onSuccess: async () => {
-      await invalidateGameData();
-    },
+    apply: (current, { gamePlayerId, isLocked }) =>
+      gameWithPlayerLock(current, gamePlayerId, isLocked),
+    refreshOthers: refreshOtherData,
   });
 
-  const removeGamePlayerMutation = useMutation({
-    mutationFn: async (gamePlayerId: string) =>
+  const removeGamePlayerMutation = useOptimisticWrite<
+    GameDetails,
+    { gamePlayerId: string; displayName: string }
+  >({
+    queryKey: gameQueryKey,
+    label: ({ displayName }) => `Removing ${displayName}${inThisGame}`,
+    write: ({ gamePlayerId }) =>
       adminWrite({
         action: "remove_game_player",
         password: requireAdminPassword(),
         gameId,
         gamePlayerId,
       }),
-    onSuccess: async () => {
-      await invalidateGameData();
-    },
+    apply: (current, { gamePlayerId }) =>
+      gameWithoutPlayer(current, gamePlayerId),
+    refreshOthers: refreshOtherData,
   });
 
-  const createRoundMutation = useMutation({
-    mutationFn: async ({
-      entries,
-      summaryText,
-      metadata,
-    }: {
-      entries: Array<{ playerId: number; pointDelta: number }>;
-      summaryText: string;
-      metadata?: Record<string, unknown>;
-    }) =>
+  /** Empties the round form; the returned function fills it back in. */
+  function resetRoundForm() {
+    const restore = () => {
+      setTexasPointInputs(texasPointInputs);
+      setDixitPointInputs(dixitPointInputs);
+      setLandlordValues(landlordValues);
+      setWerewolfValues(werewolfValues);
+      setFtlManualMode(ftlManualMode);
+      setFtlManualInputs(ftlManualInputs);
+      setFtlSeeBottomCardMode(ftlSeeBottomCardMode);
+      setFtlSeeBottomCardPlayerId(ftlSeeBottomCardPlayerId);
+      setWerewolvesManualMode(werewolvesManualMode);
+      setWerewolfManualInputs(werewolfManualInputs);
+      setDixitManualMode(dixitManualMode);
+      setDixitManualInputs(dixitManualInputs);
+      setBasketballManualMode(basketballManualMode);
+      setBasketballManualInputs(basketballManualInputs);
+      setBasketballScores(basketballScores);
+      setBasketballTeamByPlayerId(basketballTeamByPlayerId);
+      setBasketballMatchup(basketballMatchup);
+      setShowRoundForm(true);
+    };
+    setShowRoundForm(false);
+    setTexasPointInputs({});
+    setDixitPointInputs({});
+    setLandlordValues({
+      outcome: "won",
+      gameMultiplier: 1,
+      numBombs: 0,
+      selections: {},
+      callerId: null,
+    });
+    setWerewolfValues({
+      playerTeams: {},
+      survivedIds: [],
+      winningTeamIds: [],
+    });
+    setFtlManualMode(false);
+    setFtlManualInputs({});
+    setFtlSeeBottomCardMode(false);
+    setFtlSeeBottomCardPlayerId(null);
+    setWerewolvesManualMode(false);
+    setWerewolfManualInputs({});
+    setDixitManualMode(false);
+    setDixitManualInputs({});
+    setBasketballManualMode(false);
+    setBasketballManualInputs({});
+    if (!basketballManualMode) {
+      setBasketballScores({ teamA: "", teamB: "" });
+    }
+    setSelectedPresetId(null);
+    return restore;
+  }
+
+  const createRoundMutation = useOptimisticWrite<
+    GameDetails,
+    {
+      payload: RoundPayload;
+      pendingId: string;
+      createdAt: string;
+      restoreForm: () => void;
+    },
+    { roundId?: string }
+  >({
+    queryKey: gameQueryKey,
+    label: ({ payload }) => `New round${inThisGame} (${payload.summaryText})`,
+    write: ({ payload }) =>
       adminWrite({
         action: "create_round",
         password: requireAdminPassword(),
         gameId,
         gameTypeId: game?.gameTypeId,
-        entries,
-        summaryText,
-        metadata,
+        ...payload,
       }),
-    onSuccess: async () => {
-      setShowRoundForm(false);
-      setTexasPointInputs({});
-      setDixitPointInputs({});
-      setLandlordValues({
-        outcome: "won",
-        gameMultiplier: 1,
-        numBombs: 0,
-        selections: {},
-        callerId: null,
-      });
-      setWerewolfValues({
-        playerTeams: {},
-        survivedIds: [],
-        winningTeamIds: [],
-      });
-      setFtlManualMode(false);
-      setFtlManualInputs({});
-      setFtlSeeBottomCardMode(false);
-      setFtlSeeBottomCardPlayerId(null);
-      setWerewolvesManualMode(false);
-      setWerewolfManualInputs({});
-      setDixitManualMode(false);
-      setDixitManualInputs({});
-      setBasketballManualMode(false);
-      setBasketballManualInputs({});
-      setSelectedPresetId(null);
-      await invalidateGameData();
-    },
+    apply: (current, { payload, pendingId, createdAt }) =>
+      gameWithRound(current, { ...payload, id: pendingId, createdAt }),
+    applySaved: (current, response, { payload, pendingId, createdAt }) =>
+      gameWithRound(current, {
+        ...payload,
+        id: response?.roundId ?? pendingId,
+        createdAt,
+      }),
+    onFailed: (_error, { restoreForm }) => restoreForm(),
+    refreshOthers: refreshOtherData,
   });
 
-  const saveBasketballTeamPresetMutation = useMutation({
-    mutationFn: async (payload: {
-      teamAPlayerIds: number[];
-      teamBPlayerIds: number[];
-      teams?: number[][];
-      teamAWinProb: number;
-    }) =>
-      adminWrite<
-        "save_basketball_team_preset",
-        { preset: BasketballTeamPreset; deletedPresetIds?: string[] }
-      >({
+  const saveBasketballTeamPresetMutation = useOptimisticWrite<
+    GameDetails,
+    BasketballTeamPreset & { teamAWinProb: number },
+    { preset?: BasketballTeamPreset; deletedPresetIds?: string[] }
+  >({
+    queryKey: gameQueryKey,
+    label: () => `Picked teams${inThisGame}`,
+    write: ({ teamAPlayerIds, teamBPlayerIds, teams, teamAWinProb }) =>
+      adminWrite({
         action: "save_basketball_team_preset",
         password: requireAdminPassword(),
         gameId,
-        teamAPlayerIds: payload.teamAPlayerIds,
-        teamBPlayerIds: payload.teamBPlayerIds,
-        teams: payload.teams,
-        teamAWinProb: payload.teamAWinProb,
+        teamAPlayerIds,
+        teamBPlayerIds,
+        teams,
+        teamAWinProb,
       }),
-    onSuccess: async (data) => {
-      if (data?.preset) {
-        setLatestPickedPreset(data.preset);
+    apply: gameWithLineup,
+    applySaved: (current, response, lineup) =>
+      gameWithLineup(current, response?.preset ?? lineup),
+    onShown: setLatestPickedPreset,
+    onSaved: (response, lineup) => {
+      const saved = response?.preset;
+      if (saved) {
+        setLatestPickedPreset(saved);
+        setSelectedPresetId((current) =>
+          current === lineup.id ? saved.id : current,
+        );
       }
-      await invalidateGameData();
     },
+    onFailed: () => setLatestPickedPreset(null),
+    refreshOthers: refreshOtherData,
   });
 
   const runPickTeamsSave = useCallback(
-    async (teamCount: number) => {
+    (teamCount: number) => {
       const playerIds = sortedUnlockedPlayers.map((player) => player.playerId);
       const priors = priorBasketballMatchesFromSeasonHistory(
         basketballHistoryQuery.data ?? [],
@@ -595,7 +758,14 @@ export function GameViewPage() {
         return;
       }
 
-      await saveBasketballTeamPresetMutation.mutateAsync({
+      saveBasketballTeamPresetMutation.mutate({
+        id: createPendingId(),
+        labelNumber:
+          (game?.basketballTeamPresets ?? []).reduce(
+            (highest, lineup) => Math.max(highest, lineup.labelNumber),
+            0,
+          ) + 1,
+        createdAt: new Date().toISOString(),
         teamAPlayerIds: balanced.teamAPlayerIds,
         teamBPlayerIds: balanced.teamBPlayerIds,
         teams: balanced.teams,
@@ -604,6 +774,7 @@ export function GameViewPage() {
     },
     [
       basketballHistoryQuery.data,
+      game?.basketballTeamPresets,
       saveBasketballTeamPresetMutation,
       sortedUnlockedPlayers,
     ],
@@ -614,29 +785,34 @@ export function GameViewPage() {
       return;
     }
 
-    void runPickTeamsSave(pickTeamsPendingCount).finally(() => {
-      setPickTeamsPendingCount(null);
-    });
+    setPickTeamsPendingCount(null);
+    runPickTeamsSave(pickTeamsPendingCount);
   }, [
     basketballHistoryQuery.isLoading,
     pickTeamsPendingCount,
     runPickTeamsSave,
   ]);
 
-  const deleteRoundMutation = useMutation({
-    mutationFn: async (roundId: string) =>
+  const deleteRoundMutation = useOptimisticWrite<
+    GameDetails,
+    { roundId: string; roundNumber: number }
+  >({
+    queryKey: gameQueryKey,
+    label: ({ roundNumber }) => `Deleting round ${roundNumber}${inThisGame}`,
+    write: ({ roundId }) =>
       adminWrite({
         action: "delete_round",
         password: requireAdminPassword(),
         gameId,
         roundId,
       }),
-    onSuccess: async () => {
-      await invalidateGameData();
-    },
+    apply: (current, { roundId }) => gameWithoutRound(current, roundId),
+    refreshOthers: refreshOtherData,
   });
 
   const calculateSettlementMutation = useMutation({
+    // After any round still being saved, so it is included.
+    scope: ADMIN_WRITE_SCOPE,
     mutationFn: async () =>
       adminWrite<"calculate_settlement", { transfers: Array<{ fromUnitId: string; toUnitId: string; amountCents: number }> }>({
         action: "calculate_settlement",
@@ -649,6 +825,8 @@ export function GameViewPage() {
   });
 
   const undoSettlementMutation = useMutation({
+    // After any round still being saved, so it is included.
+    scope: ADMIN_WRITE_SCOPE,
     mutationFn: async () =>
       adminWrite({
         action: "undo_settlement",
@@ -666,7 +844,7 @@ export function GameViewPage() {
   );
 
   const basketballRoundPredictionSuffixByRoundId = useMemo(() => {
-    const g = gameQuery.data;
+    const g = game;
     if (!g || g.gameTypeId !== "basketball") {
       return new Map<string, string>();
     }
@@ -717,7 +895,7 @@ export function GameViewPage() {
       map.set(round.id, fragment);
     }
     return map;
-  }, [basketballHistoryQuery.data, gameQuery.data]);
+  }, [basketballHistoryQuery.data, game]);
 
   useEffect(() => {
     if (!game || showGameSettings) {
@@ -761,6 +939,10 @@ export function GameViewPage() {
    * live in `features/rounds/roundBuilders.ts`, shared with the agent CLI.
    */
   async function submitBuiltRound(build: () => RoundPayload) {
+    if (unlockedPlayers.some((player) => player.playerId < 0)) {
+      window.alert(copy.gameView.playerStillSaving);
+      return false;
+    }
     let payload: RoundPayload;
     try {
       payload = build();
@@ -771,7 +953,12 @@ export function GameViewPage() {
       }
       throw error;
     }
-    await createRoundMutation.mutateAsync(payload);
+    createRoundMutation.mutate({
+      payload,
+      pendingId: createPendingId(),
+      createdAt: new Date().toISOString(),
+      restoreForm: resetRoundForm(),
+    });
     return true;
   }
 
@@ -910,13 +1097,13 @@ export function GameViewPage() {
       return;
     }
 
-    if (basketballHistoryQuery.isLoading) {
+    if (basketballHistoryQuery.isLoading || isBasketballHistorySettling) {
       window.alert("Basketball history is still loading. Please try again.");
       return;
     }
 
     // Always recompute from the current teams/scores (see buildBasketballRound).
-    const saved = await submitBuiltRound(() =>
+    await submitBuiltRound(() =>
       buildBasketballRound({
         players: sortedUnlockedPlayers,
         teamByPlayerId: basketballTeamByPlayerId,
@@ -928,9 +1115,6 @@ export function GameViewPage() {
         scoringSystem: basketballScoringSystem,
       }),
     );
-    if (saved) {
-      setBasketballScores({ teamA: "", teamB: "" });
-    }
   }
 
   const manualPointStep =
@@ -1062,7 +1246,7 @@ export function GameViewPage() {
       return;
     }
 
-    void runPickTeamsSave(teamCount);
+    runPickTeamsSave(teamCount);
   }
 
   const pickPanelPreset =
@@ -1144,15 +1328,11 @@ export function GameViewPage() {
               <button
                 type="button"
                 className="secondary-button"
-                disabled={
-                  !isAdmin || game.status === "settled" || addGhostMutation.isPending
-                }
+                disabled={!isAdmin || game.status === "settled"}
                 title={copy.gameView.addGhostHint}
-                onClick={() => void addGhostMutation.mutateAsync()}
+                onClick={addGhost}
               >
-                {addGhostMutation.isPending
-                  ? copy.gameView.addingGhost
-                  : copy.gameView.addGhost}
+                {copy.gameView.addGhost}
               </button>
               {game.gameTypeId === "basketball" ? (
                 <button
@@ -1198,7 +1378,6 @@ export function GameViewPage() {
             playersById={playerDisplayNameById}
             isLoading={
               pickTeamsPendingCount !== null ||
-              saveBasketballTeamPresetMutation.isPending ||
               (basketballHistoryQuery.isLoading && !pickPanelPreset)
             }
             loadingMessage={copy.gameView.pickTeamsHistoryLoading}
@@ -1210,7 +1389,15 @@ export function GameViewPage() {
             className="card-subsection stack-sm"
             onSubmit={(event) => {
               event.preventDefault();
-              void updateSettingsMutation.mutateAsync();
+              updateSettingsMutation.mutate({
+                displayName: settingsValues.displayName,
+                pointBasis:
+                  game.gameTypeId === "dixit" ||
+                  game.gameTypeId === "basketball"
+                    ? 1
+                    : Number(settingsValues.pointBasis),
+                moneyPerPointCents: Number(settingsValues.moneyPerPointCents),
+              });
             }}
           >
               <label className="stack-xs">
@@ -1281,20 +1468,27 @@ export function GameViewPage() {
         {showAddPlayers ? (
           <AddPlayersDrawer
             players={availablePlayers}
-            selectedIds={selectedPlayerIds}
+            selectedIds={selectedPlayerIds.map(resolvePlayerId)}
             onSelectionChange={setSelectedPlayerIds}
             sortMode={addPlayersSort}
             onSortChange={setAddPlayersSort}
-            onAddSelected={() => void addPlayersMutation.mutateAsync()}
+            onAddSelected={() => {
+              const selected = new Set(selectedPlayerIds.map(resolvePlayerId));
+              addPlayersMutation.mutate(
+                allPlayers.filter((player) => selected.has(player.id)),
+              );
+            }}
             onDone={() => setShowAddPlayers(false)}
             addError={addPlayersMutation.error?.message}
-            isAdding={addPlayersMutation.isPending}
           >
             <form
               className="stack-sm"
               onSubmit={(event) => {
                 event.preventDefault();
-                void createPlayerMutation.mutateAsync();
+                createPlayerMutation.mutate({
+                  tempId: createTempPlayerId(),
+                  ...createPlayerValues,
+                });
               }}
             >
               <strong>Create player</strong>
@@ -1794,6 +1988,7 @@ export function GameViewPage() {
                   there is never anything to balance.
                 */}
                 <RoundFormFooter
+                  submitDisabled={isBasketballHistorySettling}
                   onCancel={() => setShowRoundForm(false)}
                   submitError={createRoundMutation.error?.message}
                 />
@@ -1835,8 +2030,7 @@ export function GameViewPage() {
                 />
                 <RoundFormFooter
                   submitDisabled={
-                    ftlSeeBottomCardPlayerId === null ||
-                    createRoundMutation.isPending
+                    ftlSeeBottomCardPlayerId === null
                   }
                   onCancel={() => setShowRoundForm(false)}
                   backLabel="Use structured scoring"
@@ -2154,12 +2348,17 @@ export function GameViewPage() {
                           ? "icon-button icon-button-sm icon-button-active"
                           : "icon-button icon-button-sm"
                       }
-                      disabled={!isAdmin || game.status === "settled"}
+                      disabled={
+                        !isAdmin ||
+                        game.status === "settled" ||
+                        isPendingId(player.gamePlayerId)
+                      }
                       aria-label={`${player.isLocked ? "Unlock" : "Lock"} ${player.displayName}`}
                       onClick={() =>
-                        void togglePlayerLockMutation.mutateAsync({
+                        togglePlayerLockMutation.mutate({
                           gamePlayerId: player.gamePlayerId,
                           isLocked: !player.isLocked,
+                          displayName: player.displayName,
                         })
                       }
                     >
@@ -2168,7 +2367,11 @@ export function GameViewPage() {
                     <button
                       type="button"
                       className="icon-button icon-button-sm"
-                      disabled={!isAdmin || game.status === "settled"}
+                      disabled={
+                        !isAdmin ||
+                        game.status === "settled" ||
+                        isPendingId(player.gamePlayerId)
+                      }
                       aria-label={`Delete ${player.displayName} from this game`}
                       onClick={() => {
                         const shouldRemove = window.confirm(
@@ -2179,7 +2382,10 @@ export function GameViewPage() {
                           return;
                         }
 
-                        void removeGamePlayerMutation.mutateAsync(player.gamePlayerId);
+                        removeGamePlayerMutation.mutate({
+                          gamePlayerId: player.gamePlayerId,
+                          displayName: player.displayName,
+                        });
                       }}
                     >
                       <IconGlyph name="trash" />
@@ -2199,7 +2405,9 @@ export function GameViewPage() {
             disabled={
               !isAdmin ||
               game.status === "settled" ||
-              game.players.length < 2
+              game.players.length < 2 ||
+              // Never settle on a round that might still fail to save.
+              hasUnsavedGameEdits
             }
             onClick={() => {
               const message =
@@ -2291,12 +2499,16 @@ export function GameViewPage() {
                     ) : null}
                   </strong>
                   <p className="muted round-summary-clamp">{round.summaryText}</p>
-                  <p className="muted">{formatDateTime(round.createdAt)}</p>
+                  <p className="muted">
+                    {isPendingId(round.id)
+                      ? copy.gameView.savingRound
+                      : formatDateTime(round.createdAt)}
+                  </p>
                 </div>
                 <button
                   type="button"
                   className="icon-button"
-                  disabled={!isAdmin}
+                  disabled={!isAdmin || isPendingId(round.id)}
                   aria-label={`Delete round ${round.roundNumber}`}
                   onClick={() => {
                     const shouldDelete = window.confirm(
@@ -2307,7 +2519,10 @@ export function GameViewPage() {
                       return;
                     }
 
-                    void deleteRoundMutation.mutateAsync(round.id);
+                    deleteRoundMutation.mutate({
+                      roundId: round.id,
+                      roundNumber: round.roundNumber,
+                    });
                   }}
                 >
                   <IconGlyph name="trash" />

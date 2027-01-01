@@ -1688,3 +1688,15 @@ tbody tr:last-child td {
 .card code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+/* Sticks below the top edge so a failed save is seen wherever the page is scrolled. */
+.failed-edits-banner {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 20;
+  margin-bottom: var(--space-lg);
+  padding: var(--space-md) var(--space-lg);
+  border: 2px solid var(--md-sys-color-error);
+  border-radius: var(--radius-card);
+  background: var(--md-sys-color-surface-container);
+}

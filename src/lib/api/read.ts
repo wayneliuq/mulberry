@@ -589,17 +589,29 @@ export async function syncBasketballSeasonActive(): Promise<number> {
 }
 
 export async function fetchBasketballSeasons(): Promise<BasketballSeasonsPayload> {
-  await syncBasketballSeasonActive();
+  const loadSeasons = () =>
+    selectAll<RawBasketballSeason>((from, to) =>
+      supabase
+        .from("basketball_seasons")
+        .select(
+          "id, season_number, display_name, starts_at, ends_at, is_active, schema_version",
+        )
+        .order("season_number", { ascending: true })
+        .range(from, to),
+    );
 
-  const { data, error } = await selectAll<RawBasketballSeason>((from, to) =>
-    supabase
-      .from("basketball_seasons")
-      .select(
-        "id, season_number, display_name, starts_at, ends_at, is_active, schema_version",
-      )
-      .order("season_number", { ascending: true })
-      .range(from, to),
+  // Syncing only changes anything on the day a season rolls over, so read the
+  // list alongside it and read again only if the active season turned out to
+  // be a different one.
+  const [activeId, firstRead] = await Promise.all([
+    syncBasketballSeasonActive(),
+    loadSeasons(),
+  ]);
+  const isCurrent = firstRead.data.some(
+    (season) => season.is_active && season.id === activeId,
   );
+  const { data, error } =
+    firstRead.error || isCurrent ? firstRead : await loadSeasons();
 
   if (error) {
     throw new Error(error.message);
@@ -747,7 +759,10 @@ export async function fetchBasketballDashboardData(
     selectAll<RawRoundEntryMetric>((from, to) =>
       supabase
         .from("round_entries")
-        .select("round_id, player_id, point_delta")
+        .select("round_id, player_id, point_delta, rounds!inner()")
+        .eq("rounds.game_type_id", "basketball")
+        .eq("rounds.basketball_season_id", seasonId)
+        .order("id", { ascending: true })
         .range(from, to),
     ),
     // Deliberately unfiltered by `is_active`: a deactivated ghost still has
@@ -817,19 +832,6 @@ export async function fetchBasketballDashboardData(
   };
 }
 
-type RawRoundEntryRow = {
-  player_id: number;
-  point_delta: number;
-  game_id: string;
-  round_id: string;
-};
-
-type RawMoneySettlementPlayer = {
-  player_id: number;
-  amount_cents: number;
-  money_settlements: { game_id: string } | { game_id: string }[] | null;
-};
-
 export async function fetchPlayerRoundCountsByGameType(
   gameTypeId: GameTypeId,
   options?: { seasonId?: number },
@@ -892,370 +894,7 @@ export async function fetchPlayerRoundCountsByGameType(
   return aggregatePlayerRoundCounts(entries);
 }
 
-/**
- * Round ids of Fight the Landlord rounds that are See Bottom Card payments,
- * judged from each round's entries (see `isFtlSeeBottomCardRound`).
- */
-export function findFtlSeeBottomCardRoundIds(
-  roundEntries: Array<{ round_id: string; game_id: string; point_delta: number }>,
-  gameTypeByGameId: Map<string, GameTypeId>,
-): Set<string> {
-  const entriesByRoundId = new Map<string, Array<{ pointDelta: number }>>();
-  for (const entry of roundEntries) {
-    if (gameTypeByGameId.get(entry.game_id) !== "fight-the-landlord") continue;
-    const list = entriesByRoundId.get(entry.round_id) ?? [];
-    list.push({ pointDelta: entry.point_delta });
-    entriesByRoundId.set(entry.round_id, list);
-  }
-  const result = new Set<string>();
-  for (const [roundId, entries] of entriesByRoundId) {
-    if (isFtlSeeBottomCardRound({ entries })) result.add(roundId);
-  }
-  return result;
-}
-
-export async function fetchLeaderboards(
-  gameTypeFilter: GameTypeId | "all" = "all",
-  options?: {
-    basketballSeasonId?: number;
-    /** Season id (a year) for Fight the Landlord and Texas Hold'em. */
-    calendarSeasonId?: number;
-    applyMinRoundsFilter?: boolean;
-    /** Overrides the default `LEADERBOARD_MIN_ROUNDS` threshold. */
-    minRounds?: number;
-  },
-): Promise<LeaderboardData> {
-  const [gamesResult, totalsResult, playersResult, familiesResult] = await Promise.all([
-    selectAll<{
-      id: string;
-      game_type_id: GameTypeId;
-      money_per_point_cents: number;
-    }>((from, to) =>
-      supabase
-        .from("games")
-        .select("id, game_type_id, money_per_point_cents")
-        .range(from, to),
-    ),
-    selectAll<RawGamePointTotal>((from, to) =>
-      supabase
-        .from("game_point_totals")
-        .select("game_id, game_player_id, player_id, point_total")
-        .range(from, to),
-    ),
-    selectAll<RawPlayer>((from, to) =>
-      supabase
-        .from("players")
-        .select("id, display_name, family_id, is_score_neutral_hidden")
-        .eq("is_active", true)
-        .range(from, to),
-    ),
-    selectAll<RawFamily>((from, to) =>
-      supabase.from("families").select("id, name").range(from, to),
-    ),
-  ]);
-
-  if (gamesResult.error) {
-    throw new Error(gamesResult.error.message);
-  }
-  if (totalsResult.error) {
-    throw new Error(totalsResult.error.message);
-  }
-  if (playersResult.error) {
-    throw new Error(playersResult.error.message);
-  }
-  if (familiesResult.error) {
-    throw new Error(familiesResult.error.message);
-  }
-
-  const allPlayers = playersResult.data;
-  const hiddenPlayerIds = new Set(
-    allPlayers
-      .filter((p) => p.is_score_neutral_hidden)
-      .map((p) => p.id),
-  );
-
-  const games = gamesResult.data;
-  const gameTypeByGameId = new Map(games.map((g) => [g.id, g.game_type_id]));
-  const moneyGameIds = new Set(
-    games.filter((g) => g.money_per_point_cents > 0).map((g) => g.id),
-  );
-  let filteredGameIds = new Set(
-    gameTypeFilter === "all"
-      ? games.map((g) => g.id)
-      : games.filter((g) => g.game_type_id === gameTypeFilter).map((g) => g.id),
-  );
-
-  // Season-scoped leaderboards (basketball by season row, Fight the Landlord
-  // and Texas Hold'em by calendar year) count only the season's rounds, and the games and
-  // settlements those rounds belong to.
-  let seasonRoundIds: Set<string> | null = null;
-  const calendarSeasonId =
-    hasCalendarSeasons(gameTypeFilter) ? options?.calendarSeasonId : undefined;
-  if (gameTypeFilter === "basketball" && options?.basketballSeasonId != null) {
-    const { data: seasonRounds, error: seasonRoundsError } = await selectAll<{
-      id: string;
-      game_id: string;
-    }>((from, to) =>
-      supabase
-        .from("rounds")
-        .select("id, game_id")
-        .eq("game_type_id", "basketball")
-        .eq("basketball_season_id", options.basketballSeasonId!)
-        .range(from, to),
-    );
-    if (seasonRoundsError) {
-      throw new Error(seasonRoundsError.message);
-    }
-    seasonRoundIds = new Set(seasonRounds.map((row) => row.id));
-    filteredGameIds = new Set(seasonRounds.map((row) => row.game_id));
-  } else if (calendarSeasonId != null) {
-    const window = calendarSeasonWindow(calendarSeasonId);
-    const { data: seasonRounds, error: seasonRoundsError } = await selectAll<{
-      id: string;
-      game_id: string;
-    }>((from, to) =>
-      supabase
-        .from("rounds")
-        .select("id, game_id")
-        .eq("game_type_id", gameTypeFilter)
-        .gte("created_at", window.startsAt)
-        .lt("created_at", window.endsAt)
-        .range(from, to),
-    );
-    if (seasonRoundsError) {
-      throw new Error(seasonRoundsError.message);
-    }
-    seasonRoundIds = new Set(seasonRounds.map((row) => row.id));
-    filteredGameIds = new Set(seasonRounds.map((row) => row.game_id));
-  }
-
-  const [roundEntriesResult, moneyResult] = await Promise.all([
-    filteredGameIds.size > 0
-      ? selectAll<RawRoundEntryRow>((from, to) =>
-          supabase
-            .from("round_entries")
-            .select("player_id, point_delta, game_id, round_id")
-            .in("game_id", Array.from(filteredGameIds))
-            .range(from, to),
-        )
-      : { data: [] as RawRoundEntryRow[], error: null },
-    selectAll<RawMoneySettlementPlayer>((from, to) =>
-      supabase
-        .from("money_settlement_players")
-        .select("player_id, amount_cents, money_settlements(game_id)")
-        .range(from, to),
-    ),
-  ]);
-
-  if (roundEntriesResult.error) {
-    throw new Error(roundEntriesResult.error.message);
-  }
-  if (moneyResult.error) {
-    throw new Error(moneyResult.error.message);
-  }
-
-  let roundEntries = roundEntriesResult.data ?? [];
-  if (seasonRoundIds) {
-    roundEntries = roundEntries.filter((entry) =>
-      seasonRoundIds!.has(entry.round_id),
-    );
-  }
-  const moneyRows = moneyResult.data ?? [];
-
-  const moneyByPlayerId = new Map<number, number>();
-  for (const row of moneyRows) {
-    if (hiddenPlayerIds.has(row.player_id)) {
-      continue;
-    }
-    const settlement = row.money_settlements;
-    const gameId = Array.isArray(settlement)
-      ? settlement[0]?.game_id
-      : settlement?.game_id;
-    if (gameId && filteredGameIds.has(gameId)) {
-      const current = moneyByPlayerId.get(row.player_id) ?? 0;
-      moneyByPlayerId.set(row.player_id, current + row.amount_cents);
-    }
-  }
-
-  const moneyRoundPlayerIds = new Set(
-    roundEntries
-      .filter((entry) => moneyGameIds.has(entry.game_id))
-      .map((entry) => entry.player_id),
-  );
-
-  const seeBottomCardRoundIds = findFtlSeeBottomCardRoundIds(
-    roundEntries,
-    gameTypeByGameId,
-  );
-
-  const pointsByPlayerId = new Map<
-    number,
-    { totalPoints: number; roundsWon: number; roundsLost: number }
-  >();
-  // Points from won and lost rounds only, the same rounds the win rate counts.
-  const playedPointsByPlayerId = new Map<number, number>();
-  for (const entry of roundEntries) {
-    if (hiddenPlayerIds.has(entry.player_id)) {
-      continue;
-    }
-    const existing = pointsByPlayerId.get(entry.player_id) ?? {
-      totalPoints: 0,
-      roundsWon: 0,
-      roundsLost: 0,
-    };
-    existing.totalPoints += entry.point_delta;
-    // See Bottom Card moves points but is not a played hand, so it is
-    // neither a round win nor a round loss.
-    if (!seeBottomCardRoundIds.has(entry.round_id)) {
-      if (entry.point_delta > 0) existing.roundsWon += 1;
-      else if (entry.point_delta < 0) existing.roundsLost += 1;
-      playedPointsByPlayerId.set(
-        entry.player_id,
-        (playedPointsByPlayerId.get(entry.player_id) ?? 0) + entry.point_delta,
-      );
-    }
-    pointsByPlayerId.set(entry.player_id, existing);
-  }
-
-  const gameWinLossByPlayerId = new Map<number, { gamesWon: number; gamesLost: number }>();
-
-  if (seasonRoundIds) {
-    const gameTotalsByPlayer = new Map<
-      string,
-      Map<number, number>
-    >();
-    for (const entry of roundEntries) {
-      if (!filteredGameIds.has(entry.game_id)) continue;
-      if (hiddenPlayerIds.has(entry.player_id)) continue;
-      const byPlayer =
-        gameTotalsByPlayer.get(entry.game_id) ?? new Map<number, number>();
-      const current = byPlayer.get(entry.player_id) ?? 0;
-      byPlayer.set(entry.player_id, current + entry.point_delta);
-      gameTotalsByPlayer.set(entry.game_id, byPlayer);
-    }
-    for (const [, byPlayer] of gameTotalsByPlayer) {
-      for (const [playerId, total] of byPlayer) {
-        const existing = gameWinLossByPlayerId.get(playerId) ?? {
-          gamesWon: 0,
-          gamesLost: 0,
-        };
-        if (total > 0) existing.gamesWon += 1;
-        else if (total < 0) existing.gamesLost += 1;
-        gameWinLossByPlayerId.set(playerId, existing);
-      }
-    }
-  } else {
-    const filteredGameTotals = totalsResult.data.filter((row) =>
-      filteredGameIds.has(row.game_id),
-    );
-    for (const total of filteredGameTotals) {
-      if (hiddenPlayerIds.has(total.player_id)) continue;
-      const existing = gameWinLossByPlayerId.get(total.player_id) ?? {
-        gamesWon: 0,
-        gamesLost: 0,
-      };
-      if (total.point_total > 0) existing.gamesWon += 1;
-      else if (total.point_total < 0) existing.gamesLost += 1;
-      gameWinLossByPlayerId.set(total.player_id, existing);
-    }
-  }
-
-  const activePlayerIds = new Set(allPlayers.map((p) => p.id));
-  const playerById = new Map(allPlayers.map((p) => [p.id, p]));
-
-  const allPlayerIds = new Set<number>();
-  for (const id of pointsByPlayerId.keys()) allPlayerIds.add(id);
-  for (const id of moneyByPlayerId.keys()) allPlayerIds.add(id);
-  for (const id of gameWinLossByPlayerId.keys()) allPlayerIds.add(id);
-
-  const playerRows: PlayerLeaderboardRow[] = Array.from(allPlayerIds)
-    .filter((id) => activePlayerIds.has(id))
-    .filter((id) => !hiddenPlayerIds.has(id))
-    .filter((id) => {
-      if (!seasonRoundIds) return true;
-      const points = pointsByPlayerId.get(id);
-      return (
-        (points?.totalPoints ?? 0) !== 0 ||
-        (points?.roundsWon ?? 0) > 0 ||
-        (points?.roundsLost ?? 0) > 0
-      );
-    })
-    .map((playerId): PlayerLeaderboardRow => {
-      const player = playerById.get(playerId);
-      const points = pointsByPlayerId.get(playerId) ?? {
-        totalPoints: 0,
-        roundsWon: 0,
-        roundsLost: 0,
-      };
-      const gameStats = gameWinLossByPlayerId.get(playerId) ?? {
-        gamesWon: 0,
-        gamesLost: 0,
-      };
-      const roundsPlayed = points.roundsWon + points.roundsLost;
-      return {
-        playerId,
-        displayName: player?.display_name ?? String(playerId),
-        familyId: player?.family_id ?? null,
-        totalPoints: points.totalPoints,
-        avgPointsPerRound:
-          gameTypeFilter === "fight-the-landlord" && roundsPlayed > 0
-            ? (playedPointsByPlayerId.get(playerId) ?? 0) / roundsPlayed
-            : null,
-        totalMoneyCents: moneyByPlayerId.get(playerId) ?? 0,
-        roundsWon: points.roundsWon,
-        roundsLost: points.roundsLost,
-        gamesWon: gameStats.gamesWon,
-        gamesLost: gameStats.gamesLost,
-        playedMoneyRound: moneyRoundPlayerIds.has(playerId),
-      };
-    })
-    .sort((left, right) => right.totalPoints - left.totalPoints);
-
-  const filteredPlayerRows = options?.applyMinRoundsFilter
-    ? applyLeaderboardMinRoundsFilter(playerRows, options?.minRounds)
-    : playerRows;
-
-  const families = familiesResult.data;
-
-  const familyRows: FamilyLeaderboardRow[] = families
-    .map((family) => {
-      const members = allPlayers.filter(
-        (player) =>
-          player.family_id === family.id &&
-          !player.is_score_neutral_hidden,
-      );
-      if (members.length < 2) {
-        return null;
-      }
-
-      const memberRows = playerRows.filter((row) =>
-        members.some((member) => member.id === row.playerId),
-      );
-
-      return {
-        familyId: family.id,
-        familyName: family.name,
-        memberNames: members.map((member) => member.display_name),
-        totalPoints: memberRows.reduce((sum, row) => sum + row.totalPoints, 0),
-        totalMoneyCents: memberRows.reduce(
-          (sum, row) => sum + row.totalMoneyCents,
-          0,
-        ),
-        roundsWon: memberRows.reduce((sum, row) => sum + row.roundsWon, 0),
-        roundsLost: memberRows.reduce((sum, row) => sum + row.roundsLost, 0),
-        gamesWon: memberRows.reduce((sum, row) => sum + row.gamesWon, 0),
-        gamesLost: memberRows.reduce((sum, row) => sum + row.gamesLost, 0),
-      };
-    })
-    .filter((family): family is FamilyLeaderboardRow => family !== null)
-    .sort((left, right) => right.totalPoints - left.totalPoints);
-
-  return {
-    seasonId: options?.basketballSeasonId ?? calendarSeasonId,
-    players: filteredPlayerRows,
-    families: familyRows,
-  };
-}
+export { fetchLeaderboards, findFtlSeeBottomCardRoundIds } from "./leaderboardStats";
 
 /**
  * Fight the Landlord dashboard data. With `seasonId` (a calendar year), only
@@ -1287,11 +926,18 @@ export async function fetchFtlDashboardData(
         .range(from, to);
     }),
     selectAll<{ round_id: string; player_id: number; point_delta: number }>(
-      (from, to) =>
-        supabase
+      (from, to) => {
+        let query = supabase
           .from("round_entries")
-          .select("round_id, player_id, point_delta")
-          .range(from, to),
+          .select("round_id, player_id, point_delta, rounds!inner()")
+          .eq("rounds.game_type_id", "fight-the-landlord");
+        if (window) {
+          query = query
+            .gte("rounds.created_at", window.startsAt)
+            .lt("rounds.created_at", window.endsAt);
+        }
+        return query.order("id", { ascending: true }).range(from, to);
+      },
     ),
     // As in `fetchBasketballDashboardData`, unfiltered by `is_active` so that
     // deactivated ghosts are still recognisable as ghosts.

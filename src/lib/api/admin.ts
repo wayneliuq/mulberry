@@ -46,6 +46,10 @@ function formatFunctionsInvokeError(error: unknown, data: unknown): string {
     }
   }
 
+  if (error instanceof Error && error.name === "FunctionsFetchError") {
+    return "Could not reach the server";
+  }
+
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message;
   }

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -10,11 +9,21 @@ import {
   PlayerSortButtons,
   useSortedPlayers,
 } from "../features/players/SortablePlayerList";
+import {
+  playersWithNewPlayer,
+  playersWithSavedPlayer,
+} from "../features/players/optimisticPlayers";
 import { IconGlyph } from "../features/ui/IconGlyph";
 import { copy } from "../features/ui/copy";
 import { SectionHeader } from "../features/ui/SectionHeader";
 import { adminWrite } from "../lib/api/admin";
 import { fetchPlayers } from "../lib/api/read";
+import type { PlayerSummary } from "../lib/api/types";
+import {
+  createTempPlayerId,
+  useWithPendingEdits,
+} from "../lib/optimistic/pendingEdits";
+import { useOptimisticWrite } from "../lib/optimistic/useOptimisticWrite";
 
 export function AdminConsolePage() {
   const queryClient = useQueryClient();
@@ -31,136 +40,122 @@ export function AdminConsolePage() {
     queryFn: fetchPlayers,
   });
 
-  const renameMutation = useMutation({
-    mutationFn: async ({
-      playerId,
-      displayName,
-    }: {
-      playerId: number;
-      displayName: string;
-    }) => {
-      if (!password) {
-        throw new Error("Admin session has expired. Please log in again.");
-      }
+  const requireAdminPassword = () => {
+    if (!password) {
+      throw new Error("Admin session has expired. Please log in again.");
+    }
+    return password;
+  };
 
-      return adminWrite({
+  const refreshOthers = () => {
+    for (const key of ["game", "leaderboards", "dashboards"]) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
+
+  const replacePlayer = (
+    players: PlayerSummary[],
+    playerId: number,
+    changes: Partial<PlayerSummary>,
+  ) =>
+    players.map((player) =>
+      player.id === playerId ? { ...player, ...changes } : player,
+    );
+
+  const renameMutation = useOptimisticWrite<
+    PlayerSummary[],
+    { playerId: number; displayName: string }
+  >({
+    queryKey: ["players"],
+    label: ({ displayName }) => `Renaming to ${displayName}`,
+    write: (variables) =>
+      adminWrite({
         action: "rename_player",
-        password,
-        playerId,
-        displayName,
-      });
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["players"] }),
-        queryClient.invalidateQueries({ queryKey: ["game"] }),
-        queryClient.invalidateQueries({ queryKey: ["leaderboards"] }),
-      ]);
-    },
+        password: requireAdminPassword(),
+        ...variables,
+      }),
+    apply: (players, { playerId, displayName }) =>
+      replacePlayer(players, playerId, { displayName }),
+    refreshOthers,
   });
 
-  const setFamilyMutation = useMutation({
-    mutationFn: async ({
-      playerId,
-      familyName,
-    }: {
-      playerId: number;
-      familyName: string | null;
-    }) => {
-      if (!password) {
-        throw new Error("Admin session has expired. Please log in again.");
-      }
-
-      return adminWrite({
+  // The list doesn't show families, so there is nothing to change on screen.
+  const setFamilyMutation = useOptimisticWrite<
+    PlayerSummary[],
+    { playerId: number; familyName: string | null; displayName: string }
+  >({
+    queryKey: ["players"],
+    label: ({ displayName }) => `Family of ${displayName}`,
+    write: ({ playerId, familyName }) =>
+      adminWrite({
         action: "set_player_family",
-        password,
+        password: requireAdminPassword(),
         playerId,
         familyName,
-      });
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["players"] }),
-        queryClient.invalidateQueries({ queryKey: ["game"] }),
-        queryClient.invalidateQueries({ queryKey: ["leaderboards"] }),
-      ]);
-    },
+      }),
+    apply: (players) => players,
+    refreshOthers,
   });
 
-  const createPlayerMutation = useMutation({
-    mutationFn: async () => {
-      if (!password) {
-        throw new Error("Admin session has expired. Please log in again.");
-      }
-
-      return adminWrite({
+  const createPlayerMutation = useOptimisticWrite<
+    PlayerSummary[],
+    { tempId: number; displayName: string; familyName: string },
+    { player?: { id: number; display_name: string; family_id: string | null } }
+  >({
+    queryKey: ["players"],
+    label: ({ displayName }) => `New player ${displayName}`,
+    write: ({ displayName, familyName }) =>
+      adminWrite({
         action: "create_player",
-        password,
-        displayName: createPlayerValues.displayName,
-        familyName: createPlayerValues.familyName || null,
-      });
-    },
-    onSuccess: async () => {
-      setCreatePlayerValues({ displayName: "", familyName: "" });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["players"] }),
-        queryClient.invalidateQueries({ queryKey: ["game"] }),
-        queryClient.invalidateQueries({ queryKey: ["leaderboards"] }),
-      ]);
-    },
+        password: requireAdminPassword(),
+        displayName,
+        familyName: familyName || null,
+      }),
+    apply: playersWithNewPlayer,
+    applySaved: playersWithSavedPlayer,
+    onShown: () => setCreatePlayerValues({ displayName: "", familyName: "" }),
+    onFailed: (_error, { displayName, familyName }) =>
+      setCreatePlayerValues({ displayName, familyName }),
+    refreshOthers,
   });
 
-  const toggleGhostMutation = useMutation({
-    mutationFn: async ({
-      playerId,
-      isScoreNeutralHidden,
-    }: {
-      playerId: number;
-      isScoreNeutralHidden: boolean;
-    }) => {
-      if (!password) {
-        throw new Error("Admin session has expired. Please log in again.");
-      }
-
-      return adminWrite({
+  const toggleGhostMutation = useOptimisticWrite<
+    PlayerSummary[],
+    { playerId: number; isScoreNeutralHidden: boolean; displayName: string }
+  >({
+    queryKey: ["players"],
+    label: ({ displayName }) => `Ghost setting of ${displayName}`,
+    write: ({ playerId, isScoreNeutralHidden }) =>
+      adminWrite({
         action: "toggle_player_score_neutral_hidden",
-        password,
+        password: requireAdminPassword(),
         playerId,
         isScoreNeutralHidden,
-      });
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["players"] }),
-        queryClient.invalidateQueries({ queryKey: ["game"] }),
-        queryClient.invalidateQueries({ queryKey: ["leaderboards"] }),
-        queryClient.invalidateQueries({ queryKey: ["dashboards"] }),
-      ]);
-    },
+      }),
+    apply: (players, { playerId, isScoreNeutralHidden }) =>
+      replacePlayer(players, playerId, { isScoreNeutralHidden }),
+    refreshOthers,
   });
 
-  const deletePlayerMutation = useMutation({
-    mutationFn: async (playerId: number) => {
-      if (!password) {
-        throw new Error("Admin session has expired. Please log in again.");
-      }
-
-      return adminWrite({
+  const deletePlayerMutation = useOptimisticWrite<
+    PlayerSummary[],
+    { playerId: number; displayName: string }
+  >({
+    queryKey: ["players"],
+    label: ({ displayName }) => `Deleting ${displayName}`,
+    write: ({ playerId }) =>
+      adminWrite({
         action: "delete_player",
-        password,
+        password: requireAdminPassword(),
         playerId,
-      });
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["players"] }),
-        queryClient.invalidateQueries({ queryKey: ["game"] }),
-        queryClient.invalidateQueries({ queryKey: ["leaderboards"] }),
-      ]);
-    },
+      }),
+    apply: (players, { playerId }) =>
+      players.filter((player) => player.id !== playerId),
+    refreshOthers,
   });
 
-  const players = playersQuery.data ?? [];
+  const players =
+    useWithPendingEdits<PlayerSummary[]>(["players"], playersQuery.data) ?? [];
   const [sortedPlayers, sortMode, setSortMode] = useSortedPlayers(players);
 
   return (
@@ -197,7 +192,10 @@ export function AdminConsolePage() {
             className="card-subsection stack-sm"
             onSubmit={(event) => {
               event.preventDefault();
-              void createPlayerMutation.mutateAsync();
+              createPlayerMutation.mutate({
+                tempId: createTempPlayerId(),
+                ...createPlayerValues,
+              });
             }}
           >
             <strong>Create player</strong>
@@ -250,7 +248,7 @@ export function AdminConsolePage() {
                       <button
                         type="button"
                         className="icon-button"
-                        disabled={!isAdmin}
+                        disabled={!isAdmin || player.id < 0}
                         aria-label={`Delete ${player.displayName}`}
                         onClick={() => {
                           const shouldDelete = window.confirm(
@@ -261,7 +259,10 @@ export function AdminConsolePage() {
                             return;
                           }
 
-                          void deletePlayerMutation.mutateAsync(player.id);
+                          deletePlayerMutation.mutate({
+                            playerId: player.id,
+                            displayName: player.displayName,
+                          });
                         }}
                       >
                         <IconGlyph name="trash" />
@@ -278,9 +279,10 @@ export function AdminConsolePage() {
                 <input
                   type="checkbox"
                   checked={player.isScoreNeutralHidden}
-                  disabled={!isAdmin || toggleGhostMutation.isPending}
+                  disabled={!isAdmin || player.id < 0}
                   onChange={(event) => {
-                    void toggleGhostMutation.mutateAsync({
+                    toggleGhostMutation.mutate({
+                      displayName: player.displayName,
                       playerId: player.id,
                       isScoreNeutralHidden: event.target.checked,
                     });
@@ -297,7 +299,7 @@ export function AdminConsolePage() {
                   event.preventDefault();
                   const nextDisplayName =
                     renameValues[player.id]?.trim() || player.displayName;
-                  void renameMutation.mutateAsync({
+                  renameMutation.mutate({
                     playerId: player.id,
                     displayName: nextDisplayName,
                   });
@@ -314,14 +316,14 @@ export function AdminConsolePage() {
                         [player.id]: event.target.value,
                       }))
                     }
-                    disabled={!isAdmin}
+                    disabled={!isAdmin || player.id < 0}
                   />
                 </label>
                 <div className="align-end">
                   <button
                     type="submit"
                     className="secondary-button"
-                    disabled={!isAdmin}
+                    disabled={!isAdmin || player.id < 0}
                   >
                     Save name
                   </button>
@@ -333,7 +335,8 @@ export function AdminConsolePage() {
                 onSubmit={(event) => {
                   event.preventDefault();
                   const rawFamilyName = familyValues[player.id];
-                  void setFamilyMutation.mutateAsync({
+                  setFamilyMutation.mutate({
+                    displayName: player.displayName,
                     playerId: player.id,
                     familyName: rawFamilyName?.trim() ? rawFamilyName.trim() : null,
                   });
@@ -350,14 +353,14 @@ export function AdminConsolePage() {
                       }))
                     }
                     placeholder="Leave blank to clear"
-                    disabled={!isAdmin}
+                    disabled={!isAdmin || player.id < 0}
                   />
                 </label>
                 <div className="align-end">
                   <button
                     type="submit"
                     className="secondary-button"
-                    disabled={!isAdmin}
+                    disabled={!isAdmin || player.id < 0}
                   >
                     Save family
                   </button>

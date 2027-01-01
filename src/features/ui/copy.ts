@@ -36,6 +36,9 @@ export const copy = {
       "Delete this game? Leaderboard stats from its rounds will be removed.",
   },
   gameView: {
+    savingRound: "Saving…",
+    playerStillSaving:
+      "A player you just added is still being saved. Try again in a moment.",
     back: "Back to games",
     settled: "Settled",
     readOnly: "View only",
@@ -43,7 +46,6 @@ export const copy = {
     newRound: "New round",
     addPlayers: "Add players",
     addGhost: "+ Ghost",
-    addingGhost: "Adding ghost…",
     addGhostHint:
       "Add a one-time fill-in player. Ghosts always score 0 and never appear on leaderboards.",
     settings: "Settings",
@@ -88,6 +90,11 @@ export const copy = {
     lineupsLoading: "Loading lineups…",
     lineupsEmpty: "No lineups picked yet — tap Pick teams to make lineup A.",
     lineupClearedLive: "Teams edited — no longer matches a picked lineup",
+  },
+  failedEdits: {
+    notSaved: (label: string, message: string) =>
+      `Not saved: ${label}. ${message.replace(/\.$/, "")}. Check what is on screen before entering it again.`,
+    dismiss: "Dismiss",
   },
   leaderboards: {
     eyebrow: "Leaderboards",

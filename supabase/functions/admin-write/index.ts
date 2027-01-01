@@ -358,6 +358,34 @@ async function touchGame(supabase: Awaited<ReturnType<typeof createVerifiedAdmin
   }
 }
 
+/** Marks the game as changed and logs the write, together. */
+async function finishGameWrite(
+  supabase: Awaited<ReturnType<typeof createVerifiedAdminClient>>["supabase"],
+  gameId: string,
+  audit: {
+    eventType: string;
+    entityType: string;
+    entityId: string;
+    payload: Record<string, unknown>;
+  },
+  { touch = true }: { touch?: boolean } = {},
+) {
+  const [touchResult, auditResult] = await Promise.all([
+    settle(touch ? touchGame(supabase, gameId) : Promise.resolve()),
+    settle(
+      insertAuditLog(
+        supabase,
+        audit.eventType,
+        audit.entityType,
+        audit.entityId,
+        audit.payload,
+      ),
+    ),
+  ]);
+  unwrap(touchResult);
+  unwrap(auditResult);
+}
+
 async function getOrCreateFamilyId(
   supabase: Awaited<ReturnType<typeof createVerifiedAdminClient>>["supabase"],
   familyName: string | null | undefined,
@@ -676,18 +704,29 @@ async function handleCreateGame(
 async function handleAddPlayersToGame(
   supabase: Awaited<ReturnType<typeof createVerifiedAdminClient>>["supabase"],
   action: Extract<AdminAction, { action: "add_players_to_game" }>,
+  verification: Promise<void>,
 ) {
-  const game = await requireGame(supabase, action.gameId);
+  // Read-only lookups run alongside the password check; see handleCreateRound.
+  const [gameResult, existingResult] = await afterVerification(
+    verification,
+    Promise.all([
+      settle(requireGame(supabase, action.gameId)),
+      settle(
+        supabase
+          .from("game_players")
+          .select("id, player_id, join_order")
+          .eq("game_id", action.gameId),
+      ),
+    ]),
+  );
+  const game = unwrap(gameResult);
 
   if (game.status !== "open") {
     throw new Error("Cannot add players to a settled game.");
   }
 
   const uniquePlayerIds = Array.from(new Set(action.playerIds));
-  const { data: existingRows, error: existingError } = await supabase
-    .from("game_players")
-    .select("id, player_id, join_order")
-    .eq("game_id", action.gameId);
+  const { data: existingRows, error: existingError } = unwrap(existingResult);
 
   if (existingError) {
     throw new Error(existingError.message);
@@ -717,16 +756,14 @@ async function handleAddPlayersToGame(
     }
   }
 
-  await touchGame(supabase, action.gameId);
-  await insertAuditLog(
-    supabase,
-    "add_players_to_game",
-    "game",
-    action.gameId,
-    {
+  await finishGameWrite(supabase, action.gameId, {
+    eventType: "add_players_to_game",
+    entityType: "game",
+    entityId: action.gameId,
+    payload: {
       added_player_ids: rowsToInsert.map((row) => row.player_id),
     },
-  );
+  });
 
   return jsonResponse({
     addedPlayerIds: rowsToInsert.map((row) => row.player_id),
@@ -781,9 +818,17 @@ async function handleUpdateGameSettings(
 async function handleToggleGamePlayerLock(
   supabase: Awaited<ReturnType<typeof createVerifiedAdminClient>>["supabase"],
   action: Extract<AdminAction, { action: "toggle_game_player_lock" }>,
+  verification: Promise<void>,
 ) {
-  const game = await requireGame(supabase, action.gameId);
-  const gamePlayer = await requireGamePlayer(supabase, action.gamePlayerId);
+  const [gameResult, gamePlayerResult] = await afterVerification(
+    verification,
+    Promise.all([
+      settle(requireGame(supabase, action.gameId)),
+      settle(requireGamePlayer(supabase, action.gamePlayerId)),
+    ]),
+  );
+  const game = unwrap(gameResult);
+  const gamePlayer = unwrap(gamePlayerResult);
 
   if (gamePlayer.game_id !== action.gameId) {
     throw new Error("Game player does not belong to the selected game.");
@@ -800,18 +845,16 @@ async function handleToggleGamePlayerLock(
     throw new Error(error.message);
   }
 
-  if (game.status === "open") {
-    await touchGame(supabase, action.gameId);
-  }
-
-  await insertAuditLog(
+  await finishGameWrite(
     supabase,
-    "toggle_game_player_lock",
-    "game_player",
-    action.gamePlayerId,
+    action.gameId,
     {
-      is_locked: data.is_locked,
+      eventType: "toggle_game_player_lock",
+      entityType: "game_player",
+      entityId: action.gamePlayerId,
+      payload: { is_locked: data.is_locked },
     },
+    { touch: game.status === "open" },
   );
 
   return jsonResponse({ gamePlayer: data });
@@ -820,17 +863,28 @@ async function handleToggleGamePlayerLock(
 async function handleRemoveGamePlayer(
   supabase: Awaited<ReturnType<typeof createVerifiedAdminClient>>["supabase"],
   action: Extract<AdminAction, { action: "remove_game_player" }>,
+  verification: Promise<void>,
 ) {
-  const gamePlayer = await requireGamePlayer(supabase, action.gamePlayerId);
+  const [gamePlayerResult, roundEntryResult] = await afterVerification(
+    verification,
+    Promise.all([
+      settle(requireGamePlayer(supabase, action.gamePlayerId)),
+      settle(
+        supabase
+          .from("round_entries")
+          .select("id", { count: "exact", head: true })
+          .eq("game_player_id", action.gamePlayerId),
+      ),
+    ]),
+  );
+  const gamePlayer = unwrap(gamePlayerResult);
 
   if (gamePlayer.game_id !== action.gameId) {
     throw new Error("Game player does not belong to the selected game.");
   }
 
-  const { count: roundEntryCount, error: roundEntryError } = await supabase
-    .from("round_entries")
-    .select("id", { count: "exact", head: true })
-    .eq("game_player_id", action.gamePlayerId);
+  const { count: roundEntryCount, error: roundEntryError } =
+    unwrap(roundEntryResult);
 
   if (roundEntryError) {
     throw new Error(roundEntryError.message);
@@ -862,16 +916,12 @@ async function handleRemoveGamePlayer(
     throw new Error(error.message);
   }
 
-  await touchGame(supabase, action.gameId);
-  await insertAuditLog(
-    supabase,
-    "remove_game_player",
-    "game_player",
-    action.gamePlayerId,
-    {
-      player_id: gamePlayer.player_id,
-    },
-  );
+  await finishGameWrite(supabase, action.gameId, {
+    eventType: "remove_game_player",
+    entityType: "game_player",
+    entityId: action.gamePlayerId,
+    payload: { player_id: gamePlayer.player_id },
+  });
 
   return jsonResponse({ removedGamePlayerId: action.gamePlayerId });
 }
@@ -1320,18 +1370,16 @@ async function handleCreateRound(
     throw new Error(roundEntriesError.message);
   }
 
-  const [touchResult, auditResult] = await Promise.all([
-    settle(touchGame(supabase, action.gameId)),
-    settle(
-      insertAuditLog(supabase, "create_round", "round", round.id, {
-        game_id: action.gameId,
-        round_number: round.round_number,
-        summary_text: action.summaryText,
-      }),
-    ),
-  ]);
-  unwrap(touchResult);
-  unwrap(auditResult);
+  await finishGameWrite(supabase, action.gameId, {
+    eventType: "create_round",
+    entityType: "round",
+    entityId: round.id,
+    payload: {
+      game_id: action.gameId,
+      round_number: round.round_number,
+      summary_text: action.summaryText,
+    },
+  });
 
   return jsonResponse({ roundId: round.id, roundNumber: round.round_number }, 201);
 }
@@ -1363,11 +1411,19 @@ async function handleRolloverBasketballSeason(
 async function handleDeleteRound(
   supabase: Awaited<ReturnType<typeof createVerifiedAdminClient>>["supabase"],
   action: Extract<AdminAction, { action: "delete_round" }>,
+  verification: Promise<void>,
 ) {
-  const { count: settlementCount, error: settlementError } = await supabase
-    .from("money_settlements")
-    .select("id", { count: "exact", head: true })
-    .eq("game_id", action.gameId);
+  const { count: settlementCount, error: settlementError } = unwrap(
+    await afterVerification(
+      verification,
+      settle(
+        supabase
+          .from("money_settlements")
+          .select("id", { count: "exact", head: true })
+          .eq("game_id", action.gameId),
+      ),
+    ),
+  );
 
   if (settlementError) {
     throw new Error(settlementError.message);
@@ -1376,10 +1432,6 @@ async function handleDeleteRound(
   if ((settlementCount ?? 0) > 0) {
     throw new Error("Undo settlement before deleting rounds from this game.");
   }
-
-  await insertAuditLog(supabase, "delete_round", "round", action.roundId, {
-    game_id: action.gameId,
-  });
 
   const { error } = await supabase
     .from("rounds")
@@ -1391,7 +1443,12 @@ async function handleDeleteRound(
     throw new Error(error.message);
   }
 
-  await touchGame(supabase, action.gameId);
+  await finishGameWrite(supabase, action.gameId, {
+    eventType: "delete_round",
+    entityType: "round",
+    entityId: action.roundId,
+    payload: { game_id: action.gameId },
+  });
 
   return jsonResponse({ deletedRoundId: action.roundId });
 }
@@ -1749,14 +1806,22 @@ Deno.serve(async (request) => {
     const action = actionSchema.parse(rawPayload);
     const { supabase, verification } = await startVerifiedAdminClient(action);
 
-    // The two hot paths run their read-only lookups while the password check
+    // The in-game writes run their read-only lookups while the password check
     // is in flight and write only after it passes. Every other action waits
-    // for the check first, as before.
-    if (action.action === "create_round") {
-      return await handleCreateRound(supabase, action, verification);
-    }
-    if (action.action === "save_basketball_team_preset") {
-      return await handleSaveBasketballTeamPreset(supabase, action, verification);
+    // for the check first.
+    switch (action.action) {
+      case "create_round":
+        return await handleCreateRound(supabase, action, verification);
+      case "save_basketball_team_preset":
+        return await handleSaveBasketballTeamPreset(supabase, action, verification);
+      case "add_players_to_game":
+        return await handleAddPlayersToGame(supabase, action, verification);
+      case "toggle_game_player_lock":
+        return await handleToggleGamePlayerLock(supabase, action, verification);
+      case "remove_game_player":
+        return await handleRemoveGamePlayer(supabase, action, verification);
+      case "delete_round":
+        return await handleDeleteRound(supabase, action, verification);
     }
     await verification;
 
@@ -1773,18 +1838,10 @@ Deno.serve(async (request) => {
         return await handleTogglePlayerScoreNeutralHidden(supabase, action);
       case "create_game":
         return await handleCreateGame(supabase, action);
-      case "add_players_to_game":
-        return await handleAddPlayersToGame(supabase, action);
       case "update_game_settings":
         return await handleUpdateGameSettings(supabase, action);
-      case "toggle_game_player_lock":
-        return await handleToggleGamePlayerLock(supabase, action);
-      case "remove_game_player":
-        return await handleRemoveGamePlayer(supabase, action);
       case "delete_game":
         return await handleDeleteGame(supabase, action);
-      case "delete_round":
-        return await handleDeleteRound(supabase, action);
       case "calculate_settlement":
         return await handleCalculateSettlement(supabase, action);
       case "undo_settlement":
