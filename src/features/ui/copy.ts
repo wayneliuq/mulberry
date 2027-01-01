@@ -94,6 +94,9 @@ export const copy = {
     title: "Standings",
     showMoney: "Show money",
     winRate: "Win rate",
+    avgPerRound: "Avg/rnd",
+    avgPerRoundNote:
+      "Avg/rnd is average points per round, not counting See Bottom Card payments.",
     loading: "Loading standings…",
     familiesEyebrow: "Families",
     familiesEmpty:

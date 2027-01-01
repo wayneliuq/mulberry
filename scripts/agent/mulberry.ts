@@ -1041,10 +1041,10 @@ async function cmdLeaderboard(args: ParsedArgs) {
   const limit = flagInt(args, "limit", { min: 1 }) ?? 20;
   const rows = [...data.players].sort((a, b) => b.totalPoints - a.totalPoints).slice(0, limit);
   emit({ ...data, players: rows }, () => {
-    out(`leaderboard ${type}${seasonId !== undefined ? ` season ${seasonId}` : ""}  name points money roundsW-L gamesW-L`);
+    out(`leaderboard ${type}${seasonId !== undefined ? ` season ${seasonId}` : ""}  name points${type === "fight-the-landlord" ? " avg/rnd" : ""} money roundsW-L gamesW-L`);
     rows.forEach((r, i) =>
       out(
-        `  ${i + 1}. ${r.displayName} ${signedPoints(r.totalPoints)} ${money(r.totalMoneyCents)} ${r.roundsWon}-${r.roundsLost} ${r.gamesWon}-${r.gamesLost}`,
+        `  ${i + 1}. ${r.displayName} ${signedPoints(r.totalPoints)}${r.avgPointsPerRound === null ? "" : ` ${r.avgPointsPerRound.toFixed(2)}`} ${money(r.totalMoneyCents)} ${r.roundsWon}-${r.roundsLost} ${r.gamesWon}-${r.gamesLost}`,
       ),
     );
   });

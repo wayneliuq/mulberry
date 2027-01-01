@@ -1076,6 +1076,8 @@ export async function fetchLeaderboards(
     number,
     { totalPoints: number; roundsWon: number; roundsLost: number }
   >();
+  // Points from won and lost rounds only, the same rounds the win rate counts.
+  const playedPointsByPlayerId = new Map<number, number>();
   for (const entry of roundEntries) {
     if (hiddenPlayerIds.has(entry.player_id)) {
       continue;
@@ -1091,6 +1093,10 @@ export async function fetchLeaderboards(
     if (!seeBottomCardRoundIds.has(entry.round_id)) {
       if (entry.point_delta > 0) existing.roundsWon += 1;
       else if (entry.point_delta < 0) existing.roundsLost += 1;
+      playedPointsByPlayerId.set(
+        entry.player_id,
+        (playedPointsByPlayerId.get(entry.player_id) ?? 0) + entry.point_delta,
+      );
     }
     pointsByPlayerId.set(entry.player_id, existing);
   }
@@ -1169,11 +1175,16 @@ export async function fetchLeaderboards(
         gamesWon: 0,
         gamesLost: 0,
       };
+      const roundsPlayed = points.roundsWon + points.roundsLost;
       return {
         playerId,
         displayName: player?.display_name ?? String(playerId),
         familyId: player?.family_id ?? null,
         totalPoints: points.totalPoints,
+        avgPointsPerRound:
+          gameTypeFilter === "fight-the-landlord" && roundsPlayed > 0
+            ? (playedPointsByPlayerId.get(playerId) ?? 0) / roundsPlayed
+            : null,
         totalMoneyCents: moneyByPlayerId.get(playerId) ?? 0,
         roundsWon: points.roundsWon,
         roundsLost: points.roundsLost,

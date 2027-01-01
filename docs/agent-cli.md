@@ -150,6 +150,7 @@ numbered rows (`--season 2`); Fight the Landlord and Texas Hold'em seasons are c
 years in America/Los_Angeles, and the season id is the year (`--type ftl --season 2025`).
 They roll over on their own on Jan 1, so `season rollover` is
 basketball-only. The Texas Hold'em leaderboard has no minimum-rounds filter.
+The Fight the Landlord leaderboard also prints `avg/rnd` (`avgPointsPerRound` in JSON).
 
 ## Example session
 

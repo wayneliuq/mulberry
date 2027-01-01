@@ -1114,6 +1114,7 @@ select:focus {
 }
 
 .win-rate-count {
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--font-size-micro);
   font-variant-numeric: tabular-nums;

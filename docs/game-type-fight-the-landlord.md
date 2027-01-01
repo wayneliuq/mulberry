@@ -225,4 +225,8 @@ Jan 1 2026 00:00 up to (not including) Jan 1 2027 00:00 local time.
   runs across midnight on Dec 31 brings its settlement into both years.
 - Texas Hold'em uses the same seasons. Werewolves and Dixit leaderboards stay all-time. There is no
   cross-game "All" leaderboard; `/leaderboards` opens on basketball.
+- The player leaderboard has a sortable `Avg/rnd` column: the plain mean of
+  points per round. It uses the same rounds as the win rate, so See Bottom
+  Card is left out and it can differ slightly from total points divided by
+  rounds. The `#` rank stays on total points.
 - CLI: `leaderboard --type ftl [--season YEAR]`, `season --type ftl`.
