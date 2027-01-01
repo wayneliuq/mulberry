@@ -6,6 +6,8 @@ export type FtlDashboardRound = {
   numBombs: number;
   gameMultiplier: number;
   outcome: "won" | "lost";
+  /** Who called Landlord; absent on rounds that did not record it (pre-2027). */
+  landlordCallerId?: number;
 };
 
 export type FtlDashboardRoundEntry = {

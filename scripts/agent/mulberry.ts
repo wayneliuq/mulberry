@@ -121,6 +121,7 @@ if (commandMayWrite(hoistGlobalFlags(process.argv.slice(2)))) {
 }
 
 const api = await import("../../src/lib/api/read.ts");
+const { tracksLandlordCallerAt } = await import("../../src/features/ftl/landlordCaller.ts");
 const { FTL_LEADERBOARD_MIN_ROUNDS } = await import("../../src/lib/api/leaderboardFilter.ts");
 const { hasCalendarSeasons } = await import("../../src/features/seasons/calendarSeasons.ts");
 const admin = await import("../../src/lib/api/admin.ts");
@@ -815,13 +816,21 @@ async function buildRound(game: GameDetails, args: ParsedArgs): Promise<RoundPay
       const lost = flagBool(args, "lost");
       if (!landlordRaw || won === lost) {
         throw new CliError(
-          "FTL round: --landlord <p[,p|p*2]> and exactly one of --won/--lost [--bombs N] [--mult N]; or --see-bottom <p>; or --manual p=+N ...",
+          "FTL round: --landlord <p[,p|p*2]> and exactly one of --won/--lost [--caller p] [--bombs N] [--mult N]; or --see-bottom <p>; or --manual p=+N ...",
         );
       }
       const selections: Record<number, number> = {};
+      let firstPickId: number | null = null;
       for (const { ref, count } of parseRepeatedRefs(landlordRaw)) {
         const id = resolveGamePlayer(ref, unlocked).playerId;
         selections[id] = (selections[id] ?? 0) + count;
+        firstPickId ??= id;
+      }
+      // As in the UI: the first landlord-side pick called unless told otherwise.
+      const callerRaw = flagString(args, "caller");
+      const tracksCaller = tracksLandlordCallerAt();
+      if (callerRaw && !tracksCaller) {
+        throw new CliError("--caller is recorded from the 2027 season on.");
       }
       return builders.buildFightTheLandlordRound({
         players: unlocked,
@@ -831,6 +840,11 @@ async function buildRound(game: GameDetails, args: ParsedArgs): Promise<RoundPay
         numBombs: flagInt(args, "bombs", { min: 0 }) ?? 0,
         gameMultiplier: flagInt(args, "mult", { min: 1 }) ?? 1,
         selections,
+        landlordCallerId: !tracksCaller
+          ? undefined
+          : callerRaw
+            ? resolveGamePlayer(callerRaw, unlocked).playerId
+            : firstPickId,
       });
     }
 
@@ -1098,7 +1112,7 @@ Global: --json (machine output)  -g/--game <game>  -n/--dry-run (rounds)
   round add <type args> [--dry-run] | round delete <n|last> | round list
     texas-holdem:  Alice=+20 Bob=-5 Carol=0        (0/omitted = auto-split)
     dixit:         Alice=3 Bob=0 Carol=5           (raw scores) | --manual p=+N
-    ftl:           --landlord Alice[*2] --won|--lost [--bombs N] [--mult N]
+    ftl:           --landlord Alice[*2] --won|--lost [--caller Alice] [--bombs N] [--mult N]
                    | --see-bottom Alice | --manual p=+N ...
     werewolves:    --wolves A,B [--neutral C] --survived A,C --winners werewolf
                    | --manual p=+N ...

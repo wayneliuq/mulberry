@@ -117,7 +117,7 @@ round list
 | --- | --- |
 | texas-holdem | `Ann=+20 Ben=-5` — players omitted or at `0` auto-split the remainder so the round is zero-sum |
 | dixit | `Ann=3 Ben=0 Cal=5` — each player's raw round score; or `--manual Ann=+2 Ben=0 ...` |
-| fight-the-landlord | `--landlord Ann` (repeat a player for extra picks: `Ann,Ann` or `Ann*2`) and `--won` or `--lost`, plus `[--bombs N] [--mult N]`; or `--see-bottom Ann`; or `--manual Ann=+6 Ben=0 ...` |
+| fight-the-landlord | `--landlord Ann` (repeat a player for extra picks: `Ann,Ann` or `Ann*2`) and `--won` or `--lost`, plus `[--bombs N] [--mult N] [--caller Ann]` (who called Landlord, 2027 season on; defaults to the first player in `--landlord`); or `--see-bottom Ann`; or `--manual Ann=+6 Ben=0 ...` |
 | werewolves | `--wolves Ann,Ben [--neutral Cal] --survived Ann,Cal --winners werewolf[,neutral]` — everyone else is a villager; or `--manual ...` |
 | basketball | `--score 21-15` using the latest lineup's A vs B; `--lineup C --match A-C` to pick another lineup/matchup; or explicit teams `--a Ann,Ben --b Cal,Dee --score 21-15`; `--system 2/3` for 2s-and-3s scoring (default `1/2`); or `--manual Ann=+4 Ben=0 ...` with teams |
 

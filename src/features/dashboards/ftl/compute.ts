@@ -169,6 +169,82 @@ export function buildFtlDashboardMetrics(
     rows: landlordRows,
   };
 
+  // ── Landlord (the caller) vs Landlord Friends ──────────────────────
+  //
+  // Only rounds that recorded who called count here, in both the win rate and
+  // the call-rate denominator. There is no minimum: every row carries its
+  // sample size. Only known, non-ghost players get a row, but a round a ghost
+  // called still counts as a round its other players did not call.
+
+  const callerStats = new Map(
+    players
+      .filter((player) => !ghostPlayerIds.has(player.id))
+      .map((player) => [
+        player.id,
+        { label: player.displayName, played: 0, called: 0, wins: 0, friend: 0 },
+      ]),
+  );
+  const callerByRoundId = new Map<string, number>();
+  for (const round of rounds) {
+    if (round.landlordCallerId === undefined) continue;
+    callerByRoundId.set(round.roundId, round.landlordCallerId);
+    const callerStat = callerStats.get(round.landlordCallerId);
+    if (callerStat) {
+      callerStat.called++;
+      if (round.outcome === "won") callerStat.wins++;
+    }
+    for (const pid of roundLandlordSet.get(round.roundId)!) {
+      const stat = callerStats.get(pid);
+      if (stat && pid !== round.landlordCallerId) stat.friend++;
+    }
+  }
+  for (const entry of roundEntries) {
+    const stat = callerStats.get(entry.playerId);
+    if (stat && callerByRoundId.has(entry.roundId)) stat.played++;
+  }
+
+  const callerWinRateSection: FtlDashboardSection = {
+    id: "landlordCallerWinRate",
+    title: "Landlord Win Rate",
+    explanation: "How often each player wins the rounds where they called Landlord.",
+    rows: [...callerStats.values()]
+      .filter((s) => s.called > 0)
+      .sort(
+        (a, b) => b.wins / b.called - a.wins / a.called || b.called - a.called,
+      )
+      .map((s) => {
+        const rate = pct(s.wins, s.called);
+        return {
+          label: s.label,
+          value: rate,
+          valueLabel: formatPct(rate),
+          details: `${s.wins}W / ${s.called - s.wins}L in ${s.called} rounds as Landlord`,
+        };
+      }),
+  };
+
+  const callerRateSection: FtlDashboardSection = {
+    id: "landlordCallRate",
+    title: "Landlord Call Rate",
+    explanation:
+      "How often each player calls Landlord, as % of rounds they played. Anyone else on the landlord side is a Landlord Friend.",
+    rows: [...callerStats.values()]
+      .filter((s) => s.played > 0)
+      .sort(
+        (a, b) =>
+          b.called / b.played - a.called / a.played || b.played - a.played,
+      )
+      .map((s) => {
+        const rate = pct(s.called, s.played);
+        return {
+          label: s.label,
+          value: rate,
+          valueLabel: formatPct(rate),
+          details: `Landlord in ${s.called} of ${s.played} rounds · Landlord Friend in ${s.friend}`,
+        };
+      }),
+  };
+
   // ── Section 2: Landlord Frequency ─────────────────────────────────
 
   const playerSelectionCounts = new Map<number, number>();
@@ -198,7 +274,7 @@ export function buildFtlDashboardMetrics(
 
   const frequencySection: FtlDashboardSection = {
     id: "landlordFrequency",
-    title: "Landlord Frequency",
+    title: "Landlord Side Frequency",
     explanation:
       "How often each player is selected for the landlord side, as % of rounds played.",
     rows: frequencyRows,
@@ -491,7 +567,14 @@ export function buildFtlDashboardMetrics(
       losses: totalRounds - totalWins,
       total: totalRounds,
     },
-    sections: [landlordSection, frequencySection, potsSection, streaksSection],
+    sections: [
+      callerWinRateSection,
+      callerRateSection,
+      landlordSection,
+      frequencySection,
+      potsSection,
+      streaksSection,
+    ],
     splitSections: [allianceSection],
     diagnostics: {
       totalRounds: rounds.length,
