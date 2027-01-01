@@ -61,6 +61,7 @@ const samplePlayers: LeaderboardData["players"] = [
     roundsLost: 1,
     gamesWon: 0,
     gamesLost: 0,
+    playedMoneyRound: true,
   },
   {
     playerId: 2,
@@ -73,6 +74,7 @@ const samplePlayers: LeaderboardData["players"] = [
     roundsLost: 0,
     gamesWon: 0,
     gamesLost: 0,
+    playedMoneyRound: true,
   },
   {
     playerId: 3,
@@ -85,6 +87,7 @@ const samplePlayers: LeaderboardData["players"] = [
     roundsLost: 1,
     gamesWon: 0,
     gamesLost: 0,
+    playedMoneyRound: true,
   },
   {
     playerId: 4,
@@ -97,6 +100,7 @@ const samplePlayers: LeaderboardData["players"] = [
     roundsLost: 0,
     gamesWon: 0,
     gamesLost: 0,
+    playedMoneyRound: true,
   },
 ];
 
@@ -235,6 +239,61 @@ describe("LeaderboardsPage", () => {
     expect(window.localStorage.getItem("mulberry.leaderboards.show-money")).toBe(
       "true",
     );
+  });
+
+  describe("players without a $ round", () => {
+    const listedPlayers = async () => {
+      const header = await screen.findByRole("columnheader", { name: "Player" });
+      await screen.findAllByRole("cell", { name: "Alpha" });
+      return within(header.closest("table")!)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) =>
+          within(row)
+            .getAllByRole("cell")
+            .slice(0, 2)
+            .map((cell) => cell.textContent)
+            .join(" "),
+        );
+    };
+    const withMoneyPlayers = (...names: string[]) =>
+      fetchLeaderboardsMock.mockResolvedValue({
+        players: samplePlayers.map((player) => ({
+          ...player,
+          // Played for money but came out even: still listed.
+          totalMoneyCents: 0,
+          playedMoneyRound: names.includes(player.displayName),
+        })),
+        families: sampleFamilies,
+      });
+    const everyone = ["1 Alpha", "2 Bravo", "2 Charlie", "4 Delta"];
+
+    it.each(["texas-holdem", "fight-the-landlord"])(
+      "hides them on %s while Show $ is on, keeping ranks",
+      async (gameType) => {
+        withMoneyPlayers("Alpha", "Delta");
+        const user = userEvent.setup();
+        renderLeaderboards(`/leaderboards/${gameType}`);
+        expect(await listedPlayers()).toEqual(everyone);
+
+        await user.click(screen.getByRole("checkbox", { name: /show money/i }));
+        expect(await listedPlayers()).toEqual(["1 Alpha", "4 Delta"]);
+      },
+    );
+
+    it("lists everyone when nobody has a $ round", async () => {
+      window.localStorage.setItem("mulberry.leaderboards.show-money", "true");
+      withMoneyPlayers();
+      renderLeaderboards("/leaderboards/texas-holdem");
+      expect(await listedPlayers()).toEqual(everyone);
+    });
+
+    it("leaves other game types alone", async () => {
+      window.localStorage.setItem("mulberry.leaderboards.show-money", "true");
+      withMoneyPlayers("Alpha");
+      renderLeaderboards("/leaderboards/dixit");
+      expect(await listedPlayers()).toEqual(everyone);
+    });
   });
 
   it("uses competition ranking by points regardless of table sort", async () => {
