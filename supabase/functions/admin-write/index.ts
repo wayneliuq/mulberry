@@ -896,15 +896,19 @@ async function handleRemoveGamePlayer(
 
   const { count: settlementCount, error: settlementError } = await supabase
     .from("money_settlement_players")
-    .select("id", { count: "exact", head: true })
-    .eq("player_id", gamePlayer.player_id);
+    .select("id, money_settlements!inner(game_id)", {
+      count: "exact",
+      head: true,
+    })
+    .eq("player_id", gamePlayer.player_id)
+    .eq("money_settlements.game_id", action.gameId);
 
   if (settlementError) {
     throw new Error(settlementError.message);
   }
 
   if ((settlementCount ?? 0) > 0) {
-    throw new Error("Cannot remove a player who is already part of a settlement.");
+    throw new Error("Cannot remove a player who is already part of this game's settlement.");
   }
 
   const { error } = await supabase
