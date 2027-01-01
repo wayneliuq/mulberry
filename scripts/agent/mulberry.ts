@@ -123,6 +123,7 @@ if (commandMayWrite(hoistGlobalFlags(process.argv.slice(2)))) {
 const api = await import("../../src/lib/api/read.ts");
 const { tracksLandlordCallerAt } = await import("../../src/features/ftl/landlordCaller.ts");
 const { FTL_LEADERBOARD_MIN_ROUNDS } = await import("../../src/lib/api/leaderboardFilter.ts");
+const { hasCalendarSeasons } = await import("../../src/features/seasons/calendarSeasons.ts");
 const admin = await import("../../src/lib/api/admin.ts");
 const builders = await import("../../src/features/rounds/roundBuilders.ts");
 const basketball = await import("../../src/features/game-types/basketball.ts");
@@ -1022,18 +1023,19 @@ async function cmdLeaderboard(args: ParsedArgs) {
   if (type === "basketball" && seasonId === undefined) {
     seasonId = (await api.fetchBasketballSeasons()).activeSeasonId;
   }
-  if (type === "fight-the-landlord" && seasonId === undefined) {
-    seasonId = (await api.fetchFtlSeasons()).activeSeasonId;
+  if (hasCalendarSeasons(type) && seasonId === undefined) {
+    seasonId = (await api.fetchCalendarSeasons(type)).activeSeasonId;
   }
   const seasonOption =
     seasonId === undefined
       ? {}
-      : type === "fight-the-landlord"
-        ? { ftlSeasonId: seasonId }
+      : hasCalendarSeasons(type)
+        ? { calendarSeasonId: seasonId }
         : { basketballSeasonId: seasonId };
   const data = await api.fetchLeaderboards(type, {
     ...seasonOption,
-    applyMinRoundsFilter: !flagBool(args, "all"),
+    // As on the site, hold'em has no minimum-rounds filter.
+    applyMinRoundsFilter: type !== "texas-holdem" && !flagBool(args, "all"),
     ...(type === "fight-the-landlord" ? { minRounds: FTL_LEADERBOARD_MIN_ROUNDS } : {}),
   });
   const limit = flagInt(args, "limit", { min: 1 }) ?? 20;
@@ -1051,20 +1053,20 @@ async function cmdLeaderboard(args: ParsedArgs) {
 async function cmdSeason(sub: string | undefined, args: ParsedArgs) {
   const typeRaw = flagString(args, "type");
   const type = typeRaw ? normalizeGameType(typeRaw) : "basketball";
-  if (type !== "basketball" && type !== "fight-the-landlord") {
-    throw new CliError("Only basketball and fight-the-landlord have seasons.");
+  if (type !== "basketball" && !hasCalendarSeasons(type)) {
+    throw new CliError("Only basketball, fight-the-landlord and texas-holdem have seasons.");
   }
-  if (type === "fight-the-landlord") {
+  if (hasCalendarSeasons(type)) {
     if (sub === "rollover") {
       throw new CliError(
-        "Fight the Landlord seasons are calendar years and roll over on their own on Jan 1; there is nothing to roll over.",
+        "Fight the Landlord and Texas Hold'em seasons are calendar years and roll over on their own on Jan 1; there is nothing to roll over.",
       );
     }
-    const ftl = await api.fetchFtlSeasons();
-    emit(ftl, () => {
-      for (const s of ftl.seasons) {
+    const calendar = await api.fetchCalendarSeasons(type);
+    emit(calendar, () => {
+      for (const s of calendar.seasons) {
         out(
-          `  #${s.id} ${s.displayName} ${s.startsAt.slice(0, 10)}..${s.endsAt.slice(0, 10)}${s.id === ftl.activeSeasonId ? " [active]" : ""}`,
+          `  #${s.id} ${s.displayName} ${s.startsAt.slice(0, 10)}..${s.endsAt.slice(0, 10)}${s.id === calendar.activeSeasonId ? " [active]" : ""}`,
         );
       }
     });
@@ -1117,7 +1119,7 @@ Global: --json (machine output)  -g/--game <game>  -n/--dry-run (rounds)
     basketball:    --score 21-15 [--lineup B] [--match A-C] [--system 2/3]
                    | --a P,Q --b R,S --score 21-15 | --manual p=+N (with teams)
   leaderboard [--type T] [--season N] [--all] [--limit N]
-  season [--type basketball|ftl] | season rollover --yes
+  season [--type basketball|ftl|holdem] | season rollover --yes
   use <game>                             set current game (shell mode)
   shell                                  read commands from stdin, one per line
 Types: ${"texas-holdem fight-the-landlord(ftl) werewolves dixit basketball"}`;

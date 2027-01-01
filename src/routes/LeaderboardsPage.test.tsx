@@ -8,6 +8,7 @@ import { buildFtlSeasons } from "../features/ftl/seasons";
 import {
   fetchBasketballSeasons,
   fetchFtlSeasons,
+  fetchHoldemSeasons,
   fetchLeaderboards,
 } from "../lib/api/read";
 import type { LeaderboardData } from "../lib/api/types";
@@ -17,11 +18,13 @@ vi.mock("../lib/api/read", () => ({
   fetchLeaderboards: vi.fn(),
   fetchBasketballSeasons: vi.fn(),
   fetchFtlSeasons: vi.fn(),
+  fetchHoldemSeasons: vi.fn(),
 }));
 
 const fetchLeaderboardsMock = vi.mocked(fetchLeaderboards);
 const fetchBasketballSeasonsMock = vi.mocked(fetchBasketballSeasons);
 const fetchFtlSeasonsMock = vi.mocked(fetchFtlSeasons);
+const fetchHoldemSeasonsMock = vi.mocked(fetchHoldemSeasons);
 
 function renderLeaderboards(initialEntry: string = "/leaderboards") {
   const queryClient = new QueryClient({
@@ -148,6 +151,10 @@ describe("LeaderboardsPage", () => {
     fetchFtlSeasonsMock.mockReset();
     fetchFtlSeasonsMock.mockResolvedValue(
       buildFtlSeasons("2025-03-01T20:00:00Z", new Date("2026-11-30T20:00:00Z")),
+    );
+    fetchHoldemSeasonsMock.mockReset();
+    fetchHoldemSeasonsMock.mockResolvedValue(
+      buildFtlSeasons("2026-02-01T20:00:00Z", new Date("2027-01-02T20:00:00Z")),
     );
     fetchLeaderboardsMock.mockResolvedValue({
       players: samplePlayers,
@@ -359,7 +366,7 @@ describe("LeaderboardsPage", () => {
       expect(fetchLeaderboardsMock).toHaveBeenCalledWith(
         "fight-the-landlord",
         expect.objectContaining({
-          ftlSeasonId: 2026,
+          calendarSeasonId: 2026,
           applyMinRoundsFilter: true,
           minRounds: 5,
         }),
@@ -382,10 +389,38 @@ describe("LeaderboardsPage", () => {
     await waitFor(() => {
       expect(fetchLeaderboardsMock).toHaveBeenLastCalledWith(
         "fight-the-landlord",
-        expect.objectContaining({ ftlSeasonId: 2025 }),
+        expect.objectContaining({ calendarSeasonId: 2025 }),
       );
     });
     expect(screen.getByText("Viewing 2025 Season")).toBeInTheDocument();
+  });
+
+  it("scopes the Texas Hold'em leaderboard to a season, with no minimum rounds", async () => {
+    const user = userEvent.setup();
+    renderLeaderboards("/leaderboards/texas-holdem");
+
+    expect(
+      await screen.findByText(/New season starts on January 1, 2028/),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetchLeaderboardsMock).toHaveBeenLastCalledWith("texas-holdem", {
+        calendarSeasonId: 2027,
+        applyMinRoundsFilter: false,
+      });
+    });
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: /season/i }),
+      "2026",
+    );
+    await waitFor(() => {
+      expect(fetchLeaderboardsMock).toHaveBeenLastCalledWith(
+        "texas-holdem",
+        expect.objectContaining({ calendarSeasonId: 2026 }),
+      );
+    });
+    expect(screen.getByText("Viewing 2026 Season")).toBeInTheDocument();
+    expect(fetchFtlSeasonsMock).not.toHaveBeenCalled();
   });
 
   it("has no All leaderboard and opens on basketball", async () => {
