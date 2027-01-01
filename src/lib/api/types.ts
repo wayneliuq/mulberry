@@ -162,7 +162,7 @@ export type BasketballDashboardRoundEntry = {
   pointDelta: number;
 };
 
-/** A season of any seasoned game type (basketball, Fight the Landlord). */
+/** A season of any seasoned game type (basketball, Fight the Landlord, Texas Hold'em). */
 export type GameSeasonSummary = {
   id: number;
   seasonNumber: number;
