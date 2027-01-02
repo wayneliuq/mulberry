@@ -1,5 +1,4 @@
 import {
-  type FormEvent,
   useEffect,
   useMemo,
   useState,
@@ -14,6 +13,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useAdminSession } from "../features/admin/AdminSessionContext";
+import { AdminSignInForm } from "../features/admin/AdminSignInForm";
 import { gameTypeOptions, getGameTypeOption } from "../features/game-types";
 import type { GameTypeId } from "../features/game-types/types";
 import { IconGlyph } from "../features/ui/IconGlyph";
@@ -34,17 +34,7 @@ const GAMES_PAGE_SIZE = 10;
 export function GamesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const {
-    error,
-    isAdmin,
-    isSubmitting,
-    login,
-    logout,
-    password,
-    status,
-  } =
-    useAdminSession();
-  const [passwordInput, setPasswordInput] = useState("");
+  const { isAdmin, logout, password } = useAdminSession();
   const [selectedGameType, setSelectedGameType] = useState<GameTypeId | "all">(
     "all",
   );
@@ -190,19 +180,6 @@ export function GamesPage() {
     });
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!passwordInput.trim()) {
-      return;
-    }
-
-    const loggedIn = await login(passwordInput.trim());
-
-    if (loggedIn) {
-      setPasswordInput("");
-    }
-  }
-
   return (
     <section className="stack-lg">
       <article className="card stack-sm">
@@ -226,31 +203,7 @@ export function GamesPage() {
             </button>
           </div>
         ) : (
-          <form className="stack-sm" onSubmit={handleSubmit}>
-            <label className="stack-xs" htmlFor="admin-password">
-              <span>{copy.editMode.passwordLabel}</span>
-              <input
-                id="admin-password"
-                name="admin-password"
-                type="password"
-                autoComplete="current-password"
-                value={passwordInput}
-                onChange={(event) => setPasswordInput(event.target.value)}
-                placeholder={copy.editMode.passwordPlaceholder}
-              />
-            </label>
-            {error ? <p className="form-error">{error}</p> : null}
-            {status === "checking" ? (
-              <p className="muted">{copy.editMode.checkingSession}</p>
-            ) : null}
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={isSubmitting || status === "checking"}
-            >
-              {copy.editMode.unlock}
-            </button>
-          </form>
+          <AdminSignInForm />
         )}
       </article>
 

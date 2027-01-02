@@ -9,7 +9,7 @@ Baseline for Material 3 major redesign. Behavior and API IO must remain unchange
 | GameView | Game name + status | Round, players, settings, settle | Settled, admin, read-only | pass | pass | pass — round/roster/settle IO |
 | Leaderboards | Standings | Filters, show money | Loading, empty families | pass | pass | pass — sort/rank IO |
 | Dashboards | Basketball analytics | Section jump, back link | Loading, empty metrics | pass | pass | pass — dashboard fetch IO |
-| Admin | Player maintenance | Create/rename/delete player | Locked, editing | pass | pass | pass — admin write IO |
+| Admin | Players and Tools tabs | Search, add, edit sheet, delete player; season start, sign-in, CLI help | Locked, editing | pass | pass | pass — admin write IO |
 
 ## Cross-surface checks
 

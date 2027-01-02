@@ -3,7 +3,11 @@ import type { PlayerSummary } from "../../lib/api/types";
 /** The player list with a player the server has not confirmed yet. */
 export function playersWithNewPlayer(
   players: PlayerSummary[],
-  { tempId, displayName }: { tempId: number; displayName: string },
+  {
+    tempId,
+    displayName,
+    familyName,
+  }: { tempId: number; displayName: string; familyName?: string },
 ): PlayerSummary[] {
   return [
     ...players,
@@ -11,6 +15,7 @@ export function playersWithNewPlayer(
       id: tempId,
       displayName: displayName.trim(),
       familyId: null,
+      familyName: familyName?.trim() || null,
       isScoreNeutralHidden: false,
     },
   ];
@@ -24,6 +29,7 @@ export function playersWithSavedPlayer(
   }: {
     player?: { id: number; display_name: string; family_id: string | null };
   },
+  { familyName }: { familyName?: string } = {},
 ): PlayerSummary[] {
   if (!player || players.some((existing) => existing.id === player.id)) {
     return players;
@@ -34,6 +40,7 @@ export function playersWithSavedPlayer(
       id: player.id,
       displayName: player.display_name,
       familyId: player.family_id,
+      familyName: familyName?.trim() || null,
       isScoreNeutralHidden: false,
     },
   ];

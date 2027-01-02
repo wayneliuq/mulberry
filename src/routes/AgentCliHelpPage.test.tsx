@@ -14,7 +14,7 @@ describe("AgentCliHelpPage", () => {
     expect(screen.getByRole("heading", { name: "Agent CLI" })).toBeInTheDocument();
     expect(container.textContent).toContain("MULBERRY_ADMIN_PASSWORD=<admin password>");
     expect(container.textContent).toContain("npm run -s agent -- help");
-    expect(screen.getByRole("link", { name: "Back to admin" })).toHaveAttribute("href", "/admin");
+    expect(screen.getByRole("link", { name: "Back to admin" })).toHaveAttribute("href", "/admin?tab=tools");
     expect(
       screen.getByRole("link", { name: /Full command reference/ }),
     ).toHaveAttribute("href", expect.stringContaining("docs/agent-cli.md"));

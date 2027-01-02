@@ -1700,3 +1700,259 @@ tbody tr:last-child td {
   border-radius: var(--radius-card);
   background: var(--md-sys-color-surface-container);
 }
+
+/* Two-way switch between the parts of a page (Admin) */
+.segmented {
+  display: flex;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border: var(--border-width) solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-card);
+  background: var(--md-sys-color-surface);
+}
+
+.segmented-button {
+  flex: 1;
+  min-height: 2.75rem;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-body);
+  font-weight: 600;
+}
+
+.segmented-button[aria-pressed="true"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+/* Rows that each open something (Admin players and tools) */
+.row-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: var(--border-width) solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-card);
+  background: var(--md-sys-color-surface);
+}
+
+.row-list li + li {
+  border-top: var(--border-width) solid var(--md-sys-color-outline-variant);
+}
+
+.row-list-title {
+  margin: 0 var(--space-xs);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  color: var(--text-body);
+}
+
+.row-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: 3.25rem;
+  padding: var(--space-sm) 0.875rem;
+  background: transparent;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.row-button:disabled {
+  cursor: default;
+}
+
+.row-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
+}
+
+.row-button > svg {
+  flex-shrink: 0;
+}
+
+.row-button-icon {
+  color: var(--md-sys-color-primary);
+}
+
+.row-button-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-button-main strong {
+  color: var(--text-strong);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.row-button-main .muted {
+  display: block;
+  margin: var(--space-xxs) 0 0;
+}
+
+.row-button-detail {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-small);
+  color: var(--text-body);
+}
+
+.row-button:focus-visible,
+.segmented-button:focus-visible,
+.sheet-close:focus-visible,
+.danger-button:focus-visible,
+.danger-text-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.player-search-row {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.player-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.player-search svg {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+/* 1rem text: iOS zooms the page when a smaller field is focused. */
+.player-search input,
+.sheet input:not([type="checkbox"]) {
+  height: 2.75rem;
+  font-size: 1rem;
+}
+
+.player-search input {
+  padding-left: 2.5rem;
+}
+
+.player-count {
+  font-size: var(--font-size-small);
+  color: var(--text-body);
+}
+
+.player-sort-select {
+  width: auto;
+  height: 2.75rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  font-weight: 600;
+}
+
+.view-only-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+/* Bottom sheet, built on the modal dialog */
+.sheet-backdrop {
+  align-items: flex-end;
+  padding: 0;
+}
+
+.sheet {
+  width: min(100%, 32rem);
+  max-height: 90vh;
+  padding-bottom: calc(var(--space-xl) + env(safe-area-inset-bottom, 0px));
+  border-width: var(--border-width) 0 0;
+  border-radius: 16px 16px 0 0;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: var(--font-size-h2);
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.sheet-text {
+  margin: 0;
+}
+
+.sheet-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-right: -0.625rem;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-body);
+}
+
+.sheet .primary-button,
+.sheet .secondary-button,
+.view-only-note .primary-button {
+  min-height: 2.75rem;
+}
+
+.sheet-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.danger-button,
+.danger-text-button {
+  min-height: 2.75rem;
+  border-radius: var(--radius-control);
+  font-weight: 600;
+}
+
+.danger-button {
+  background: var(--md-sys-color-error);
+  color: #40000f;
+}
+
+.danger-text-button {
+  background: transparent;
+  color: var(--md-sys-color-error);
+}
+
+.ghost-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: 2.75rem;
+}
+
+.ghost-toggle strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.ghost-toggle .muted {
+  display: block;
+  margin: 0;
+}
+
+.ghost-toggle input {
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  accent-color: var(--md-sys-color-primary);
+}

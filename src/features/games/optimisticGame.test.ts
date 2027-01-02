@@ -21,7 +21,7 @@ const game: GameDetails = {
     gamePlayerId: `gp-${id}`,
     playerId: id,
     displayName: `P${id}`,
-    familyId: null,
+    familyId: null, familyName: null,
     joinOrder: id,
     isLocked: false,
     isScoreNeutralHidden: false,
@@ -87,6 +87,7 @@ describe("optimistic game edits", () => {
       id,
       displayName: `P${id}`,
       familyId: null,
+      familyName: null,
       isScoreNeutralHidden: false,
     });
     const next = gameWithPlayers(game, [player(2), player(9)]);

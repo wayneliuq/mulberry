@@ -540,7 +540,13 @@ function GameView({ gameId }: { gameId: string }) {
     },
     apply: (current, { tempId, displayName }) =>
       gameWithPlayers(current, [
-        { id: tempId, displayName, familyId: null, isScoreNeutralHidden: true },
+        {
+          id: tempId,
+          displayName,
+          familyId: null,
+          familyName: null,
+          isScoreNeutralHidden: true,
+        },
       ]),
     onSaved: ([ghost], { tempId }) => {
       if (ghost) {

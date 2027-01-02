@@ -68,7 +68,7 @@ export function AgentCliHelpPage() {
           title={help.title}
           subtitle={help.subtitle}
           actions={
-            <Link to="/admin" className="secondary-button link-button">
+            <Link to="/admin?tab=tools" className="secondary-button link-button">
               {help.back}
             </Link>
           }

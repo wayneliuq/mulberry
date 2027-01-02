@@ -13,7 +13,11 @@ export type IconGlyphName =
   | "dashboard"
   | "admin"
   | "sort-asc"
-  | "sort-desc";
+  | "sort-desc"
+  | "search"
+  | "chevron-right"
+  | "close"
+  | "terminal";
 
 type IconGlyphProps = {
   name: IconGlyphName;
@@ -138,6 +142,20 @@ export function IconGlyph({
         <>
           <path d="M8 15l4 4 4-4" />
           <path d="M12 5v14" />
+        </>
+      ) : null}
+      {name === "search" ? (
+        <>
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="m16 16 4.5 4.5" />
+        </>
+      ) : null}
+      {name === "chevron-right" ? <path d="m9 6 6 6-6 6" /> : null}
+      {name === "close" ? <path d="M6 6l12 12M18 6 6 18" /> : null}
+      {name === "terminal" ? (
+        <>
+          <path d="m5 7 5 5-5 5" />
+          <path d="M12 18h7" />
         </>
       ) : null}
     </svg>

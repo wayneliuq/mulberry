@@ -636,7 +636,12 @@ async function resolveOrCreatePlayers(refs: string[], create: boolean) {
         { displayName: ref.trim(), familyName: null },
       );
       const created = { id: res.player.id, displayName: res.player.display_name };
-      players.push({ ...created, familyId: null, isScoreNeutralHidden: false });
+      players.push({
+        ...created,
+        familyId: null,
+        familyName: null,
+        isScoreNeutralHidden: false,
+      });
       resolved.push(created);
       if (!session.json) out(`created player #${created.id} ${created.displayName}`);
     }
