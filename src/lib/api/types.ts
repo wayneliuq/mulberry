@@ -33,6 +33,7 @@ export type PlayerSummary = {
   id: number;
   displayName: string;
   familyId: string | null;
+  familyName: string | null;
   /** When true, player is hidden from leaderboards and treated as score-neutral. */
   isScoreNeutralHidden: boolean;
 };

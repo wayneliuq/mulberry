@@ -174,6 +174,8 @@ type RawPlayer = {
   is_score_neutral_hidden?: boolean;
 };
 
+type RawPlayerWithFamily = RawPlayer & { families: { name: string } | null };
+
 function assertData<T>(data: T | null, error: { message: string } | null) {
   if (error) {
     throw new Error(error.message);
@@ -187,13 +189,14 @@ function assertData<T>(data: T | null, error: { message: string } | null) {
 }
 
 export async function fetchPlayers() {
-  const { data, error } = await selectAll<RawPlayer>((from, to) =>
+  const { data, error } = await selectAll<RawPlayerWithFamily>((from, to) =>
     supabase
       .from("players")
-      .select("id, display_name, family_id, is_score_neutral_hidden")
+      .select("id, display_name, family_id, families(name), is_score_neutral_hidden")
       .eq("is_active", true)
       .order("display_name", { ascending: true })
-      .range(from, to),
+      .range(from, to)
+      .returns<RawPlayerWithFamily[]>(),
   );
 
   if (error) {
@@ -204,6 +207,7 @@ export async function fetchPlayers() {
     id: player.id,
     displayName: player.display_name,
     familyId: player.family_id,
+    familyName: player.families?.name ?? null,
     isScoreNeutralHidden: Boolean(player.is_score_neutral_hidden),
   }));
 }

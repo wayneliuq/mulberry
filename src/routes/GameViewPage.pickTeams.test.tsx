@@ -115,6 +115,7 @@ describe("GameViewPage — pick teams", () => {
         id: index + 1,
         displayName: `Player ${index + 1}`,
         familyId: null,
+        familyName: null,
         isScoreNeutralHidden: false,
       })),
     );

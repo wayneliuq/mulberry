@@ -19,7 +19,7 @@ import { SAVED_DATA_MAX_AGE_MS } from "./query-client";
  *
  * Bump the version when the shape of any saved query changes.
  */
-export const SAVED_QUERIES_KEY = "mulberry.saved-queries.v1";
+export const SAVED_QUERIES_KEY = "mulberry.saved-queries.v2";
 const MAX_SAVED_GAMES = 8;
 const SAVE_DELAY_MS = 1_000;
 
